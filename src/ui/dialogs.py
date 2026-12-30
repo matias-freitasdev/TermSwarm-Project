@@ -29,8 +29,8 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
         # Excluir diretamente sem confirmação
         from ui.main_window import MainWindow
 
-        # Solicitar fechamento da sessão
-        parent.request_close_session_immediate(session)
+        # Solicitar fechamento da sessão imediatamente
+        MainWindow.request_close_session_immediate(parent, session)
         return True
 
     dialog = Gtk.Dialog(
@@ -42,16 +42,6 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     dialog.set_default_size(480, -1)
     dialog.set_resizable(False)
     dialog.get_style_context().add_class("confirm-dialog")
-
-    # Bloquear entrada de mouse na janela pai
-    parent.get_input_allocation().focus = None
-    window = dialog.get_window()
-    if window:
-        window.set_cursor(Gdk.Cursor(Gdk.CursorType.WAIT))
-
-    header = Gtk.HeaderBar(show_close_button=True, title="Encerrar terminal")
-    header.get_style_context().add_class("dialog-header")
-    dialog.set_titlebar(header)
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
     box.set_border_width(22)

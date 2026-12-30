@@ -76,6 +76,7 @@ class Settings:
     window_height: int = DEFAULT_WINDOW_HEIGHT
     window_maximized: bool = False
     dont_show_close_confirmation: bool = False
+    confirm_terminal_deletion: bool = True
 
     def normalized(self) -> "Settings":
         """Retorna uma cópia com todos os valores dentro das faixas válidas."""
@@ -94,6 +95,7 @@ class Settings:
             ),
             window_maximized=bool(self.window_maximized),
             dont_show_close_confirmation=self.dont_show_close_confirmation,
+            confirm_terminal_deletion=self.confirm_terminal_deletion,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -137,6 +139,7 @@ class Settings:
             ),
             window_maximized=_as_bool(data.get("window_maximized"), defaults.window_maximized),
             dont_show_close_confirmation=_as_bool(data.get("dont_show_close_confirmation"), defaults.dont_show_close_confirmation),
+            confirm_terminal_deletion=_as_bool(data.get("confirm_terminal_deletion"), defaults.confirm_terminal_deletion),
         )
 
 

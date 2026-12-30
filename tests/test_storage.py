@@ -63,6 +63,7 @@ def test_saved_file_is_plain_json_with_expected_keys_and_permissions(tmp_path):
         "window_height": 720,
         "window_maximized": False,
         "dont_show_close_confirmation": False,
+        "confirm_terminal_deletion": True,
     }
     # Nenhum vestígio de sessões/processos no arquivo.
     for forbidden in ("session", "pid", "command", "process", "token"):
