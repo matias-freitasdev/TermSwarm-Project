@@ -86,7 +86,9 @@ class TerminalPage(Gtk.Overlay):
         self.terminal.select_all()
 
     def _clear_terminal(self) -> None:
-        self.terminal.reset(True, True)
+        # Apenas limpa o conteúdo (tabstops), preservando o prompt/histórico
+        # da sessão ativa. O segundo argumento False evita apagar o histórico.
+        self.terminal.reset(True, False)
 
     def focus_terminal(self) -> None:
         self.terminal.grab_focus()

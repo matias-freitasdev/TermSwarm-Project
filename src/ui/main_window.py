@@ -306,9 +306,8 @@ class MainWindow(Gtk.Window):
         if session is None:
             self.sidebar.select(None)
             self.set_title("TermSwarm")
-            if not self._closing and not self.manager.sessions:
-                # Última sessão encerrada (naturalmente ou pela lixeira).
-                GLib.idle_add(self._close_if_empty)
+            # A janela permanece aberta após o fechamento da última sessão,
+            # permitindo ao usuário criar uma nova sessão.
             return
         page = self._pages.get(session.token)
         if page is not None:
