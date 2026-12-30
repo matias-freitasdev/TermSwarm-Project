@@ -8,6 +8,7 @@ andamento (inclusive os que continuam após a janela ser fechada).
 from __future__ import annotations
 
 import logging
+import shlex
 import uuid
 from typing import Callable
 
@@ -35,6 +36,7 @@ class SessionManager(GObject.GObject):
         "session-closed": (GObject.SignalFlags.RUN_LAST, None, (object,)),
         "active-changed": (GObject.SignalFlags.RUN_LAST, None, (object,)),
         "spawn-failed": (GObject.SignalFlags.RUN_LAST, None, (str,)),
+        "session-updated": (GObject.SignalFlags.RUN_LAST, None, (object,)),
     }
 
     def __init__(
@@ -45,6 +47,7 @@ class SessionManager(GObject.GObject):
         integration: ShellIntegration,
         process_manager: ProcessManager | None = None,
         instance_id: str | None = None,
+        agent_runtime=None,
     ) -> None:
         super().__init__()
         self.settings = settings
@@ -53,6 +56,7 @@ class SessionManager(GObject.GObject):
         self.integration = integration
         self.process_manager = process_manager or ProcessManager()
         self.instance_id = instance_id or uuid.uuid4().hex[:12]
+        self.agent_runtime = agent_runtime
 
         self.sessions: list[TerminalSession] = []
         self.active: TerminalSession | None = None
@@ -67,17 +71,40 @@ class SessionManager(GObject.GObject):
         self._shutdown_notified = False
 
     # ------------------------------------------------------------ criação
-    def create_session(self) -> TerminalSession | None:
+    def create_session(self, agent=None) -> TerminalSession | None:
         """Cria uma sessão, adiciona-a à lista, seleciona-a e inicia o shell.
 
-        A numeração é monotônica durante toda a execução (nunca reaproveita
-        números de sessões encerradas).
+        Com ``agent`` (um :class:`agents.specs.AgentSpec`), prepara e executa o
+        CLI real somente se ele estiver instalado; caso contrário retorna
+        ``None`` sem criar sessão.  A numeração é monotônica durante toda a
+        execução, inclusive entre terminais e sessões de agente.
         """
         if self.shutting_down:
             return None
+        if agent is not None:
+            if self.agent_runtime is not None:
+                executable = self.agent_runtime.find_executable(agent)
+            else:
+                executable = agent.find_executable()
+            if executable is None:
+                log.info("Agente não instalado; sessão não criada: %s", agent.command)
+                return None
+
         number = self._next_number
         self._next_number += 1
         token = f"{self.instance_id}-{number}"
+        prepared = None
+        if agent is None:
+            name = f"Terminal {number}"
+            initial_command = None
+        else:
+            name = agent.label
+            if self.agent_runtime is not None:
+                prepared = self.agent_runtime.prepare_session(agent, token, self.home)
+                initial_command = prepared.command
+            else:
+                initial_command = shlex.quote(agent.command)
+
         session = TerminalSession(
             number=number,
             token=token,
@@ -86,12 +113,21 @@ class SessionManager(GObject.GObject):
             integration=self.integration,
             process_manager=self.process_manager,
             settings=self.settings,
+            name=name,
+            agent_spec=agent,
+            initial_command=initial_command,
         )
         self._handlers[session] = [
             session.connect("exited", self._on_session_exited),
             session.connect("spawn-failed", self._on_spawn_failed),
+            session.connect("model-changed", self._on_session_model_changed),
         ]
         self.sessions.append(session)
+        if agent is not None and self.agent_runtime is not None and prepared is not None:
+            try:
+                self.agent_runtime.attach_session(session, prepared)
+            except Exception:  # pragma: no cover - proteção do runtime de agentes
+                log.exception("Falha ao registrar sessão de agente %s", name)
         log.info("Nova sessão: %s (token=%s)", session.name, token)
         self.emit("session-added", session)
         self.set_active(session)
@@ -154,6 +190,11 @@ class SessionManager(GObject.GObject):
 
         self.sessions.pop(index)
         log.info("Encerrando %s", session.name)
+        if self.agent_runtime is not None:
+            try:
+                self.agent_runtime.detach_session(session)
+            except Exception:  # pragma: no cover - proteção do runtime de agentes
+                log.exception("Falha ao desanexar sessão de agente")
         self.emit("session-removed", session)
         self._track_termination(session)
 
@@ -172,6 +213,11 @@ class SessionManager(GObject.GObject):
         if session not in self._pending:
             return
         self._pending.discard(session)
+        if self.agent_runtime is not None:
+            try:
+                self.agent_runtime.detach_session(session)
+            except Exception:
+                pass
         for handler_id in self._handlers.pop(session, []):
             try:
                 session.disconnect(handler_id)
@@ -198,6 +244,10 @@ class SessionManager(GObject.GObject):
         if session in self.sessions:
             self.close_session(session)
 
+    def _on_session_model_changed(self, session: TerminalSession) -> None:
+        if session in self.sessions:
+            self.emit("session-updated", session)
+
     # ---------------------------------------------------------- preferências
     def update_settings(self, settings: Settings) -> None:
         """Aplica novas preferências visuais às sessões ativas."""
@@ -222,6 +272,11 @@ class SessionManager(GObject.GObject):
         self.sessions.clear()
         self.active = None
         for session in sessions:
+            if self.agent_runtime is not None:
+                try:
+                    self.agent_runtime.detach_session(session)
+                except Exception:
+                    pass
             self._track_termination(session)
         self._maybe_finish_shutdown()
 

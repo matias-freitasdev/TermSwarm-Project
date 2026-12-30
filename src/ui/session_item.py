@@ -12,6 +12,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
+from agents.quota import QuotaSnapshot, present_quota  # noqa: E402
 from terminal.cwd_tracker import format_cwd  # noqa: E402
 from ui.icons import icon_pixbuf  # noqa: E402
 
@@ -19,6 +20,86 @@ from ui.icons import icon_pixbuf  # noqa: E402
 ACTIVITY_HOLD_MS = 1100
 # Intervalo mínimo entre reinícios do temporizador (evita churn em saída intensa).
 ACTIVITY_RESTART_S = 0.5
+
+
+def _hex_rgb(color: str) -> tuple[float, float, float]:
+    text = (color or "").lstrip("#")
+    if len(text) != 6:
+        return (0.36, 0.36, 0.44)
+    try:
+        return tuple(int(text[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except ValueError:
+        return (0.36, 0.36, 0.44)
+
+
+def _rounded_rect(cr, x: float, y: float, width: float, height: float, radius: float):
+    radius = max(0.0, min(radius, width / 2.0, height / 2.0))
+    cr.new_sub_path()
+    cr.arc(x + width - radius, y + radius, radius, -math.pi / 2.0, 0.0)
+    cr.arc(x + width - radius, y + height - radius, radius, 0.0, math.pi / 2.0)
+    cr.arc(x + radius, y + height - radius, radius, math.pi / 2.0, math.pi)
+    cr.arc(x + radius, y + radius, radius, math.pi, 3.0 * math.pi / 2.0)
+    cr.close_path()
+
+
+class QuotaBar(Gtk.DrawingArea):
+    """Barra discreta de uso da quota (verde/amarelo/laranja/vermelho/cinza)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._available = False
+        self._fraction = 0.0
+        self._color = "#5d5c70"
+        self._level = "unavailable"
+        self.set_size_request(42, 6)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_hexpand(True)
+        self.connect("draw", self._on_draw)
+
+    def set_state(self, fraction: float, color: str, available: bool, level: str) -> None:
+        fraction = max(0.0, min(1.0, float(fraction)))
+        if (
+            fraction == self._fraction
+            and color == self._color
+            and bool(available) == self._available
+            and level == self._level
+        ):
+            return
+        self._fraction = fraction
+        self._color = color
+        self._available = bool(available)
+        self._level = level
+        self.queue_draw()
+
+    def _on_draw(self, widget, cr) -> bool:
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        if width <= 0 or height <= 0:
+            return False
+        radius = height / 2.0
+        if not self._available:
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05)
+            _rounded_rect(cr, 0, 0, width, height, radius)
+            cr.fill()
+            r, g, b = _hex_rgb(self._color)
+            cr.set_source_rgba(r, g, b, 0.75)
+            cr.set_line_width(1.0)
+            cr.set_dash([2.0, 2.0])
+            _rounded_rect(cr, 0.5, 0.5, max(0.0, width - 1.0), max(0.0, height - 1.0), radius)
+            cr.stroke()
+            cr.set_dash([])
+            return False
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.11)
+        _rounded_rect(cr, 0, 0, width, height, radius)
+        cr.fill()
+        if self._fraction > 0.0:
+            fill_width = max(0.0, min(width, width * self._fraction))
+            if fill_width > 0.0:
+                r, g, b = _hex_rgb(self._color)
+                cr.set_source_rgba(r, g, b, 1.0)
+                _rounded_rect(cr, 0.0, 0.0, fill_width, height, min(radius, fill_width / 2.0))
+                cr.fill()
+        return False
 
 
 class ActivityDot(Gtk.DrawingArea):
@@ -62,10 +143,16 @@ class SessionItem(Gtk.ListBoxRow):
         self,
         session,
         on_delete: Callable[[object], None] | None = None,
+        quota_runtime=None,
     ) -> None:
         super().__init__()
         self.session = session
         self._on_delete = on_delete
+        self._quota_runtime = quota_runtime
+        self._quota_handler_id = 0
+        self.quota_row = None
+        self.quota_bar = None
+        self.quota_label = None
         self._activity_source = 0
         self._activity_mark = 0.0
         self._selected = False
@@ -98,6 +185,20 @@ class SessionItem(Gtk.ListBoxRow):
         self._update_cwd_tooltip(session.cwd)
 
         texts.pack_start(self.name_label, False, False, 0)
+
+        if getattr(session, "agent_spec", None) is not None:
+            self.quota_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.quota_row.set_valign(Gtk.Align.CENTER)
+            self.quota_row.get_style_context().add_class("quota-row")
+            self.quota_bar = QuotaBar()
+            self.quota_label = Gtk.Label(label="", xalign=0.0)
+            self.quota_label.set_ellipsize(Pango.EllipsizeMode.END)
+            self.quota_label.set_max_width_chars(16)
+            self.quota_label.get_style_context().add_class("quota-label")
+            self.quota_row.pack_start(self.quota_bar, True, True, 0)
+            self.quota_row.pack_start(self.quota_label, False, False, 0)
+            texts.pack_start(self.quota_row, False, False, 0)
+
         texts.pack_start(self.cwd_label, False, False, 0)
         outer.pack_start(texts, True, True, 0)
 
@@ -121,6 +222,15 @@ class SessionItem(Gtk.ListBoxRow):
             session.connect("cwd-changed", self._on_cwd_changed),
             session.connect("activity", self._on_activity),
         ]
+        if getattr(session, "agent_spec", None) is not None:
+            self._handler_ids.append(
+                session.connect("model-changed", self._on_model_changed)
+            )
+            if self._quota_runtime is not None:
+                self._quota_handler_id = self._quota_runtime.connect(
+                    "quota-changed", self._on_quota_changed
+                )
+            self._refresh_quota()
         self.connect("destroy", self._on_destroy)
 
     # -------------------------------------------------------------- ações
@@ -132,6 +242,49 @@ class SessionItem(Gtk.ListBoxRow):
     def _on_cwd_changed(self, session, path: str) -> None:
         self.cwd_label.set_text(format_cwd(path, session.home))
         self._update_cwd_tooltip(path)
+
+    def _on_model_changed(self, session) -> None:
+        self.name_label.set_text(session.name)
+        self.name_label.set_tooltip_text(session.name)
+        self.delete_button.set_tooltip_text(f"Encerrar {session.name}")
+
+    def _on_quota_changed(self, runtime, provider: str, snapshot) -> None:
+        agent_spec = getattr(self.session, "agent_spec", None)
+        if agent_spec is not None and provider == agent_spec.provider:
+            self._apply_quota(snapshot)
+
+    def _refresh_quota(self) -> None:
+        agent_spec = getattr(self.session, "agent_spec", None)
+        if agent_spec is None or self.quota_bar is None:
+            return
+        provider = agent_spec.provider
+        if self._quota_runtime is not None:
+            snapshot = self._quota_runtime.current_snapshot(provider)
+            hint = self._quota_runtime.quota_refresh_hint(provider)
+        else:
+            snapshot = QuotaSnapshot.unavailable(provider, "Quota da conta indisponível.")
+            hint = None
+        self._apply_quota(snapshot, hint=hint)
+
+    def _apply_quota(self, snapshot, hint: str | None = None) -> None:
+        if self.quota_bar is None or self.quota_label is None or self.quota_row is None:
+            return
+        agent_spec = getattr(self.session, "agent_spec", None)
+        if self._quota_runtime is not None and hint is None and agent_spec is not None:
+            hint = self._quota_runtime.quota_refresh_hint(agent_spec.provider)
+        presentation = present_quota(snapshot, now=time.time(), refresh_hint=hint)
+        self.quota_bar.set_state(
+            presentation.fraction,
+            presentation.color,
+            presentation.available,
+            presentation.level,
+        )
+        self.quota_label.set_text(presentation.short_label)
+        for widget in (self.quota_row, self.quota_bar, self.quota_label):
+            widget.set_tooltip_text(presentation.tooltip)
+        self.quota_bar.get_accessible().set_name(
+            f"Quota da conta: {presentation.short_label}"
+        )
 
     def _update_cwd_tooltip(self, path: str) -> None:
         self.cwd_label.set_tooltip_text(path or None)
@@ -171,6 +324,12 @@ class SessionItem(Gtk.ListBoxRow):
             except (TypeError, ValueError):
                 pass
         self._handler_ids = []
+        if self._quota_handler_id and self._quota_runtime is not None:
+            try:
+                self._quota_runtime.disconnect(self._quota_handler_id)
+            except (TypeError, ValueError):
+                pass
+        self._quota_handler_id = 0
         self._stop_activity_timer()
 
     def _stop_activity_timer(self) -> None:
@@ -181,3 +340,4 @@ class SessionItem(Gtk.ListBoxRow):
     def _on_destroy(self, widget) -> None:
         self.detach()
         self._on_delete = None
+        self._quota_runtime = None
