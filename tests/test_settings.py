@@ -62,6 +62,7 @@ def test_to_dict_contains_only_visual_preferences():
         "window_width",
         "window_height",
         "window_maximized",
+        "dont_show_close_confirmation",
     }
     assert "session" not in " ".join(data).lower()
 

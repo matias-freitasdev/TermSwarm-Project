@@ -75,6 +75,7 @@ class Settings:
     window_width: int = DEFAULT_WINDOW_WIDTH
     window_height: int = DEFAULT_WINDOW_HEIGHT
     window_maximized: bool = False
+    dont_show_close_confirmation: bool = False
 
     def normalized(self) -> "Settings":
         """Retorna uma cópia com todos os valores dentro das faixas válidas."""
@@ -135,3 +136,30 @@ class Settings:
             ),
             window_maximized=_as_bool(data.get("window_maximized"), defaults.window_maximized),
         )
+
+
+# Preferências individuais
+
+def get_setting(name: str, default: Any = None) -> Any:
+    """Obter uma preferência específica pelo nome."""
+    try:
+        settings = SettingsStorage().load()
+        value = getattr(settings, name, default)
+        return value
+    except Exception:
+        return default
+
+
+def set_setting(name: str, value: Any) -> bool:
+    """Definir uma preferência específica pelo nome.
+
+    Retorna ``True`` se a gravação foi bem-sucedida.
+    """
+    try:
+        settings = SettingsStorage().load()
+        setattr(settings, name, value)
+        new_settings = settings.normalized()
+        storage = SettingsStorage()
+        return storage.save(new_settings)
+    except Exception:
+        return False

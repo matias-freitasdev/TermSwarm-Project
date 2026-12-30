@@ -1,32 +1,30 @@
 /* ==========================================================================
-   TermSwarm — tema escuro com detalhes em roxo
-   Carregado com prioridade de aplicação (sobrepõe o tema do sistema apenas
-   dentro do TermSwarm).
+   TermSwarm — redesign visual moderno e minimalista
    ========================================================================== */
 
 /* ---------------------------------------------------------------- Janela */
 window.termswarm-window {
-  background-color: #0f0f15;
-  color: #e6e3f0;
+  background-color: #0d0d12;
+  color: #e8e6f0;
 }
 
 /* ------------------------------------------------------------- Header bar */
 headerbar {
   background-image: none;
-  background-color: #14141a;
+  background-color: #1a1a22;
   border: none;
   box-shadow: none;
   min-height: 38px;
   padding: 0 6px;
-  color: #e9e6f4;
+  color: #e8e4f0;
 }
 
 headerbar:backdrop {
-  background-color: #131318;
+  background-color: #15151d;
 }
 
 headerbar .title {
-  color: #c9c5da;
+  color: #c8c5e0;
   font-weight: 600;
 }
 
@@ -34,23 +32,23 @@ headerbar button.titlebutton {
   min-width: 24px;
   min-height: 24px;
   padding: 4px;
-  margin: 5px 1px;
-  border-radius: 7px;
+  margin: 5px 2px;
+  border-radius: 6px;
   background-image: none;
   background-color: transparent;
   border: none;
   box-shadow: none;
-  color: #bab6cc;
+  color: #a8a5c0;
   -gtk-icon-shadow: none;
 }
 
 headerbar button.titlebutton:hover {
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: rgba(255, 255, 255, 0.07);
   color: #ffffff;
 }
 
 headerbar button.titlebutton.close:hover {
-  background-color: #b8475a;
+  background-color: #e84560;
   color: #ffffff;
 }
 
@@ -61,61 +59,63 @@ headerbar button.titlebutton.close:hover {
 .app-title {
   font-size: 13px;
   font-weight: 700;
-  color: #f1eff9;
+  color: #f0eef5;
 }
 
 button.header-menu-btn {
   min-height: 24px;
-  min-width: 30px;
-  padding: 2px 9px;
-  margin: 5px 4px;
-  border-radius: 7px;
+  min-width: 28px;
+  padding: 1px 6px;
+  margin: 3px 2px;
+  border-radius: 5px;
   background-image: none;
-  background-color: rgba(255, 255, 255, 0.055);
+  background-color: rgba(255, 255, 255, 0.04);
   border: none;
   box-shadow: none;
-  color: #d3cfe4;
-  font-size: 12px;
-  font-weight: 700;
+  color: #a09bb0;
+  font-size: 11px;
+  font-weight: 600;
   text-shadow: none;
   -gtk-icon-shadow: none;
 }
 
 button.header-menu-btn:hover {
-  background-color: rgba(139, 109, 255, 0.32);
+  background-color: rgba(139, 97, 255, 0.30);
   color: #ffffff;
 }
 
 button.header-menu-btn:checked,
 button.header-menu-btn:active {
-  background-color: rgba(139, 109, 255, 0.42);
+  background-color: rgba(139, 97, 255, 0.38);
   color: #ffffff;
 }
 
 /* --------------------------------------------------------------- Sidebar */
 .sidebar {
-  background-color: #18181f;
-  border-right: 1px solid #262633;
+  background-color: #1a1a2a;
+  border-right: 1px solid #2a2a3a;
+  min-width: 150px;
 }
 
 .sidebar-header {
-  padding: 12px 10px 8px 14px;
-  min-height: 36px;
+  padding: 8px 6px 6px 10px;
+  min-height: 30px;
 }
 
 .sidebar-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #efedf8;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e0ddf0;
 }
 
+/* Botão Nova aba integrado */
 button.new-session-btn {
-  min-width: 26px;
-  min-height: 26px;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: 5px;
   background-image: none;
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.04);
   border: none;
   box-shadow: none;
   text-shadow: none;
@@ -123,99 +123,95 @@ button.new-session-btn {
 }
 
 button.new-session-btn:hover {
-  background-color: rgba(139, 109, 255, 0.42);
+  background-color: rgba(139, 97, 255, 0.28);
 }
 
 button.new-session-btn:active {
-  background-color: rgba(139, 109, 255, 0.58);
+  background-color: rgba(139, 97, 255, 0.42);
 }
 
+/* Área do rodapé da sidebar */
 .sidebar-footer {
-  padding: 8px 10px 12px 10px;
-  border-top: 1px solid #262633;
+  padding: 6px 6px 8px 8px;
+  border-top: 1px solid #2a2a3a;
 }
 
+/* Botão Nova aba no rodapé */
 button.new-tab-btn {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
   background-image: none;
-  background-color: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.05);
   box-shadow: none;
-  color: #dcd7ee;
-  font-size: 12px;
+  color: #c8c5e0;
+  font-size: 11px;
   font-weight: 600;
   text-shadow: none;
   -gtk-icon-shadow: none;
 }
 
 button.new-tab-btn:hover {
-  background-color: rgba(139, 109, 255, 0.32);
-  border-color: rgba(139, 109, 255, 0.45);
+  background-color: rgba(139, 97, 255, 0.30);
+  border-color: rgba(139, 97, 255, 0.40);
   color: #ffffff;
 }
 
 button.new-tab-btn:checked,
 button.new-tab-btn:active {
-  background-color: rgba(139, 109, 255, 0.46);
+  background-color: rgba(139, 97, 255, 0.42);
   color: #ffffff;
 }
 
+/* -------------------------------------------------------- Lista de sessões */
 list.session-list {
   background-color: transparent;
-  padding: 2px 0 8px 0;
+  padding: 2px 0 2px 0;
 }
 
-.quota-row {
-  padding-top: 2px;
-}
-
-.quota-label {
-  font-size: 9.5px;
-  color: #9b96b0;
-}
-
-row.session-row:selected .quota-label {
-  color: #d9d1f2;
-}
-
-list.session-list row.session-row {
+/* Cards de sessão - retângulos arredondados com espaçamento */
+row.session-row {
   background-color: transparent;
   background-image: none;
-  padding: 0;
-  margin: 2px 8px;
-  border-radius: 9px;
-  border: none;
+  padding: 6px 8px 6px 10px;
+  margin: 2px 4px 2px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(170, 150, 240, 0.15);
   box-shadow: none;
   min-height: 0;
+  transition: all 150ms ease;
 }
 
-.session-row-content {
-  padding: 8px 8px 8px 10px;
+row.session-row:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+  border-color: rgba(170, 150, 240, 0.30);
 }
 
-list.session-list row.session-row:hover {
-  background-color: rgba(255, 255, 255, 0.045);
+/* Estado selecionado - roxo/violeta mais claro */
+row.session-row:selected {
+  background-color: rgba(170, 150, 240, 0.25);
+  border-color: rgba(170, 150, 240, 0.50);
 }
 
-list.session-list row.session-row:selected {
-  background-color: #372c5f;
+row.session-row:selected:hover {
+  background-color: rgba(170, 150, 240, 0.35);
+  border-color: rgba(170, 150, 240, 0.60);
 }
 
-list.session-list row.session-row:selected:hover {
-  background-color: #3e3269;
-}
-
+/* Nome da sessão - melhor hierarquia */
 .session-name {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: #e8e5f2;
+  color: #e8e4f0;
+
 }
 
+/* CWD - menor e mais discreto */
 .session-cwd {
-  font-size: 11px;
-  color: #928ea6;
+  font-size: 9.5px;
+  color: #8884a0;
+  margin-top: 2px;
 }
 
 row.session-row:selected .session-name {
@@ -223,14 +219,15 @@ row.session-row:selected .session-name {
 }
 
 row.session-row:selected .session-cwd {
-  color: #c9bfe8;
+  color: #b8b0d0;
 }
 
+/* Botão deletar - ainda mais discreto */
 button.delete-btn {
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 22px;
+  min-height: 22px;
   padding: 3px;
-  border-radius: 6px;
+  border-radius: 5px;
   background-image: none;
   background-color: transparent;
   border: none;
@@ -241,23 +238,142 @@ button.delete-btn {
 }
 
 row.session-row:hover button.delete-btn {
-  opacity: 0.85;
+  opacity: 0.6;
 }
 
 row.session-row:selected button.delete-btn {
-  opacity: 0.55;
+  opacity: 0.3;
 }
 
 row.session-row:hover button.delete-btn:hover {
-  opacity: 1.0;
-  background-color: rgba(224, 108, 135, 0.20);
+  opacity: 0.5;
+  background-color: rgba(224, 108, 135, 0.10);
 }
 
 row.session-row button.delete-btn:active {
-  background-color: rgba(224, 108, 135, 0.36);
+  background-color: rgba(224, 108, 135, 0.20);
 }
 
-/* ------------------------------------------------------------ Scrollbars */
+/* Indicador de atividade menor */
+.activity-dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 50%;
+  background-color: #a099c0;
+  opacity: 0.5;
+  
+  margin: 2px 2px 0 2px;
+}
+
+row.session-row:selected .activity-dot {
+  opacity: 1.0;
+  background-color: #d0c8f0;
+  
+  margin: 2px 2px 0 2px;
+}
+
+/* Quando o terminal está "ativo" (não selecionado mas com sessão ativa) */
+/* Usamos um indicator sutil abaixo do nome */
+.session-active-indicator {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 50%;
+  background-color: rgba(170, 150, 240, 0.4);
+  margin: 2px 0 0 2px;
+  
+}
+
+/* -------------------------------------------------------- Quotas mais discretas */
+.quota-row {
+  padding: 1px 0 0 0;
+  margin-top: 2px;
+}
+
+.quota-label {
+  font-size: 8.5px;
+  color: #7a76a0;
+}
+
+row.session-row:selected .quota-label {
+  color: #c8c0e0;
+}
+
+/* Linhas de sessão */
+list.session-list {
+  background-color: transparent;
+  padding: 2px 0 2px 0;
+}
+
+row.session-row {
+  padding: 6px 8px 6px 10px;
+  margin: 2px 4px 2px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(170, 150, 240, 0.15);
+  box-shadow: none;
+  min-height: 0;
+}
+
+row.session-row:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+  border-color: rgba(170, 150, 240, 0.30);
+}
+
+/* Session name - improved hierarchy */
+.session-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e8e4f0;
+}
+
+/* CWD */
+.session-cwd {
+  font-size: 9.5px;
+  color: #8884a0;
+  margin-top: 2px;
+}
+
+row.session-row:selected .session-name {
+  color: #ffffff;
+}
+
+row.session-row:selected .session-cwd {
+  color: #b8b0d0;
+}
+
+/* -------------------------------------------------------- Terminal area */
+paned.main-paned {
+  background-color: #0d0d12;
+}
+
+paned.main-paned > separator {
+  min-width: 4px;
+  background-image: none;
+  background-color: #0d0d12;
+  border: none;
+}
+
+paned.main-paned.sidebar-hidden > separator {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+}
+
+/* Área do terminal */
+.terminal-area {
+  background-color: #0d0d12;
+}
+
+.terminal-page,
+vte-terminal {
+  background-color: #0d0d12;
+}
+
+vte-terminal {
+  padding: 8px 12px 8px 12px;
+}
+
+/* Scrollbar discreta */
 scrollbar {
   background-color: transparent;
   border: none;
@@ -268,26 +384,26 @@ scrollbar {
 scrollbar trough {
   background-color: transparent;
   border: none;
-  min-width: 8px;
+  min-width: 6px;
   min-height: 8px;
 }
 
 scrollbar slider {
-  min-width: 6px;
-  min-height: 24px;
-  margin: 2px;
-  border-radius: 999px;
+  min-width: 5px;
+  min-height: 20px;
+  margin: 1px;
+  border-radius: 7px;
   border: none;
   background-image: none;
-  background-color: rgba(255, 255, 255, 0.15);
+  background-color: rgba(255, 255, 255, 0.10);
 }
 
 scrollbar slider:hover {
-  background-color: rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.15);
 }
 
 scrollbar slider:active {
-  background-color: rgba(185, 163, 255, 0.55);
+  background-color: rgba(170, 150, 240, 0.40);
 }
 
 scrollbar button {
@@ -301,210 +417,160 @@ scrollbar button {
   -gtk-icon-source: none;
 }
 
-scrolledwindow undershoot.top,
-scrolledwindow undershoot.bottom,
-scrolledwindow undershoot.left,
-scrolledwindow undershoot.right {
-  background: none;
-  background-image: none;
-  box-shadow: none;
-  border: none;
-}
-
-/* -------------------------------------------------- Área do terminal / VTE */
-paned.main-paned {
-  background-color: #0f0f15;
-}
-
-paned.main-paned > separator {
-  min-width: 5px;
-  background-image: none;
-  background-color: #0f0f15;
-  border: none;
-  transition: min-width 200ms ease;
-}
-
-paned.main-paned.sidebar-hidden > separator {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  background-color: transparent;
-  transition: min-width 200ms ease;
-}
-
-.terminal-area {
-  background-color: #0f0f15;
-}
-
-.terminal-page,
-vte-terminal {
-  background-color: #0f0f15;
-}
-
-vte-terminal {
-  padding: 10px 14px 10px 14px;
-}
-
-.terminal-scrollbar {
-  margin-right: 2px;
-  margin-top: 4px;
-  margin-bottom: 4px;
-  opacity: 0.75;
-}
-
-/* --------------------------------------------------------------- Popover */
+/* ------------------------------------------------------------ Popover */
 popover.background {
   padding: 0;
-  background-color: #1c1c26;
+  background-color: #1a1a2a;
   background-image: none;
-  border: 1px solid #313143;
-  border-radius: 12px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  border: 1px solid #2a2a3a;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
 
 popover.background:backdrop {
-  background-color: #1c1c26;
+  background-color: #1a1a2a;
 }
 
 .popover-content {
-  padding: 14px 16px 14px 16px;
+  padding: 10px 12px 10px 12px;
 }
 
 .popover-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: #a9a4c0;
+  font-size: 10px;
+  font-weight: 600;
+  color: #a8a4c0;
 }
 
 .popover-row label {
-  color: #e6e3f1;
-  font-size: 12.5px;
+  color: #c8c5e0;
+  font-size: 11px;
 }
 
 .popover-value {
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 700;
-  color: #ffffff;
-  min-width: 22px;
+  color: #f0eff5;
+  min-width: 18px;
 }
 
 .popover-hint {
-  font-size: 10.5px;
-  color: #85819b;
+  font-size: 9px;
+  color: #7a759b;
 }
 
+/* ------------------------------------------------------------ Botões */
 button.step-btn {
-  min-width: 26px;
-  min-height: 26px;
+  min-width: 22px;
+  min-height: 22px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 5px;
   background-image: none;
-  background-color: rgba(255, 255, 255, 0.07);
+  background-color: rgba(255, 255, 255, 0.05);
   border: none;
   box-shadow: none;
-  color: #e8e5f5;
-  font-size: 15px;
+  color: #c8c5e0;
+  font-size: 13px;
   font-weight: 600;
   text-shadow: none;
   -gtk-icon-shadow: none;
 }
 
 button.step-btn:hover {
-  background-color: rgba(139, 109, 255, 0.40);
+  background-color: rgba(139, 97, 255, 0.35);
   color: #ffffff;
 }
 
 button.step-btn:active {
-  background-color: rgba(139, 109, 255, 0.55);
+  background-color: rgba(139, 97, 255, 0.50);
 }
 
 spinbutton {
   background-image: none;
-  background-color: #13131a;
-  border: 1px solid #313143;
-  border-radius: 7px;
-  min-height: 28px;
-  color: #f0eef8;
+  background-color: #151520;
+  border: 1px solid #2a2a3a;
+  border-radius: 6px;
+  min-height: 26px;
+  color: #e8e4f0;
   box-shadow: none;
 }
 
 spinbutton:focus {
-  border-color: #8b6dff;
+  border-color: #a96dff;
 }
 
 spinbutton entry {
-  min-height: 26px;
-  padding: 0 4px;
+  min-height: 24px;
+  padding: 0 3px;
   background: transparent;
   border: none;
   box-shadow: none;
-  color: #f0eef8;
+  color: #e8e4f0;
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
-  font-size: 12px;
-  caret-color: #c9b8ff;
+  font-size: 11px;
+  caret-color: #c8bcff;
 }
 
 spinbutton entry selection {
-  background-color: #4a3d7a;
+  background-color: #322a4a;
   color: #ffffff;
 }
 
 spinbutton button {
-  min-width: 18px;
-  min-height: 18px;
-  padding: 0 2px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0 1px;
   margin: 0;
   border: none;
   border-radius: 0;
   background-image: none;
   background-color: transparent;
   box-shadow: none;
-  color: #b4b0c9;
+  color: #a09bb0;
   -gtk-icon-shadow: none;
 }
 
 spinbutton button:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.07);
   color: #ffffff;
 }
 
-/* ----------------------------------------------------------------- Menus */
+/* ------------------------------------------------------------ Menus */
 menu,
 .menu {
-  background-color: #1c1c26;
+  background-color: #1a1a2a;
   background-image: none;
-  border: 1px solid #313143;
-  border-radius: 9px;
-  padding: 5px;
+  border: 1px solid #2a2a3a;
+  border-radius: 7px;
+  padding: 4px;
 }
 
 menu menuitem {
-  min-height: 22px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  color: #e6e3f0;
+  min-height: 20px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: #e8e4f0;
   text-shadow: none;
 }
 
 menu menuitem:hover {
-  background-color: #3a2f63;
+  background-color: #3a2a5a;
   color: #ffffff;
 }
 
 menu menuitem:disabled {
-  color: #6c697d;
+  color: #6a6580;
 }
 
 menu menuitem:disabled:hover {
   background-color: transparent;
-  color: #6c697d;
+  color: #6a6580;
 }
 
 menu separator {
   min-height: 1px;
-  margin: 4px 8px;
-  background-color: #2e2e3d;
+  margin: 3px 6px;
+  background-color: #2a2a3a;
   background-image: none;
 }
 
@@ -517,81 +583,81 @@ menu arrow {
 /* --------------------------------------------------------------- Diálogos */
 window.confirm-dialog,
 window.confirm-dialog.background {
-  background-color: #1b1b24;
+  background-color: #15151d;
   color: #e7e4f1;
 }
 
 window.confirm-dialog headerbar,
 headerbar.dialog-header {
-  background-color: #1b1b24;
+  background-color: #15151d;
   background-image: none;
-  min-height: 40px;
+  min-height: 36px;
   border: none;
   box-shadow: none;
 }
 
 .dialog-content {
-  background-color: #1b1b24;
+  background-color: #15151d;
 }
 
 .dialog-title {
-  font-size: 15.5px;
+  font-size: 14px;
   font-weight: 700;
-  color: #f4f2fb;
+  color: #f4f3fb;
 }
 
 .dialog-cwd {
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
-  font-size: 11px;
+  font-size: 10px;
   color: #a5a1ba;
 }
 
 .dialog-body {
-  font-size: 12.5px;
-  color: #bcb8ce;
+  font-size: 12px;
+  color: #bcbac0;
 }
 
 .dialog-badge {
-  min-width: 38px;
-  min-height: 38px;
-  border-radius: 999px;
-  background-color: rgba(224, 108, 135, 0.15);
-  border: 1px solid rgba(224, 108, 135, 0.24);
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 7px;
+  background-color: rgba(232, 130, 160, 0.12);
+  border: 1px solid rgba(232, 130, 160, 0.18);
 }
 
 button.dialog-btn {
-  min-height: 30px;
-  padding: 4px 16px;
-  border-radius: 8px;
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 6px;
   background-image: none;
   background-color: #262633;
-  border: 1px solid #343446;
+  border: 1px solid #323246;
   box-shadow: none;
-  color: #ebe8f5;
-  font-size: 12.5px;
+  color: #e8e4f5;
+  font-size: 11.5px;
   font-weight: 600;
   text-shadow: none;
   -gtk-icon-shadow: none;
 }
 
 button.dialog-btn:hover {
-  background-color: #2f2f40;
-  border-color: #45455c;
+  background-color: #2f2f3f;
+  border-color: #3f3f5c;
   color: #ffffff;
 }
 
 button.dialog-btn:focus {
-  border-color: #8b6dff;
+  border-color: #a96dff;
 }
 
 button.dialog-btn.destructive {
-  background-color: #b4475b;
+  background-color: #b44560;
   border-color: #c2556a;
   color: #ffffff;
 }
 
 button.dialog-btn.destructive:hover {
-  background-color: #c9556b;
+  background-color: #c95570;
   border-color: #d4617a;
   color: #ffffff;
 }
@@ -602,4 +668,22 @@ button.dialog-btn.destructive:active {
 
 button.dialog-btn.destructive:focus {
   border-color: #ffb3bf;
+}
+
+/* ------------------------------------------------------ Indicador de foco */
+widget:focus {
+  outline: 1px solid rgba(139, 97, 255, 0.4);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------ Session row hover */
+row.session-row:hover {
+  background-color: rgba(255, 255, 255, 0.025);
+  border-color: rgba(170, 150, 240, 0.30);
+}
+
+/* ------------------------------------------------------ Logo no header */
+headerbar .app-icon {
+  padding: 2px;
+  background-repeat: no-repeat;
 }

@@ -11,6 +11,7 @@ from gi.repository import Gdk, Gtk, Pango  # noqa: E402
 
 from terminal.cwd_tracker import format_cwd  # noqa: E402
 from ui.icons import icon_pixbuf  # noqa: E402
+from config.settings import get_setting, set_setting  # noqa: E402
 
 
 def confirm_close_session(parent: Gtk.Window, session) -> bool:
@@ -18,14 +19,59 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
 
     Retorna ``True`` somente se o usuário confirmar explicitamente.  O botão
     padrão é "Cancelar"; Escape e o fechamento da janela também cancelam.
+
+    Se a preferência ``dont_show_close_confirmation`` estiver ativada,
+    a sessão é excluída diretamente sem mostrar o diálogo.
     """
+
+    # Verificar se a confirmação está desativada
+    if get_setting("dont_show_close_confirmation", False):
+        # Excluir diretamente sem confirmação - emitir signal e fechar
+        from ui.main_window import MainWindow
+        from ui.session_item import SessionItem
+
+        # Encontrar a sessão na lista e excluí-la
+        dialog = Gtk.Dialog(
+            title="Excluir sessão",
+            transient_for=parent,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dialog.set_default_size(300, -1)
+        dialog.set_resizable(False)
+        dialog.get_style_context().add_class("confirm-dialog")
+
+        header = Gtk.HeaderBar(show_close_button=True, title="Excluir sessão")
+        header.get_style_context().add_class("dialog-header")
+        dialog.set_titlebar(header)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_border_width(12)
+        box.get_style_context().add_class("dialog-content")
+        dialog.get_content_area().pack_start(box, True, True, 0)
+
+        label = Gtk.Label(
+            label=(
+                "Tem certeza que deseja excluir a sessão "
+                f"{session.name}?"
+            ),
+            xalign=0.0,
+        )
+        label.get_style_context().add_class("dialog-title")
+        box.pack_start(label, True, True, 0)
+
+        dialog.connect("response", lambda d, r: (dialog.destroy(), None))
+        dialog.show_all()
+        dialog.run()
+        return True
+
     dialog = Gtk.Dialog(
         title="Encerrar terminal",
         transient_for=parent,
         modal=True,
         destroy_with_parent=True,
     )
-    dialog.set_default_size(460, -1)
+    dialog.set_default_size(480, -1)
     dialog.set_resizable(False)
     dialog.get_style_context().add_class("confirm-dialog")
 
@@ -38,13 +84,13 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     box.get_style_context().add_class("dialog-content")
     dialog.get_content_area().pack_start(box, True, True, 0)
 
-    # Cabeçalho: ícone de lixeira + "Encerrar Terminal N?" + diretório.
+    # Cabeçalho: ícone de lixeira + "Encerrar Terminal N? + diretório.
     top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
 
     badge = Gtk.Box()
     badge.get_style_context().add_class("dialog-badge")
     badge.set_valign(Gtk.Align.START)
-    badge_icon = Gtk.Image.new_from_pixbuf(icon_pixbuf("trash-danger", 18))
+    badge_icon = Gtk.Image.new_from_pixbuf(icon_pixbuf("trash-danger", 24))
     badge_icon.set_halign(Gtk.Align.CENTER)
     badge_icon.set_valign(Gtk.Align.CENTER)
     badge.pack_start(badge_icon, True, True, 0)
@@ -55,18 +101,26 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     title_label = Gtk.Label(label=f"Encerrar {session.name}?", xalign=0.0)
     title_label.get_style_context().add_class("dialog-title")
     title_label.set_line_wrap(True)
-    title_label.set_max_width_chars(34)
+    title_label.set_max_width_chars(38)
     cwd_label = Gtk.Label(
         label=format_cwd(session.cwd, session.home), xalign=0.0
     )
     cwd_label.get_style_context().add_class("dialog-cwd")
     cwd_label.set_ellipsize(Pango.EllipsizeMode.END)
-    cwd_label.set_max_width_chars(38)
+    cwd_label.set_max_width_chars(40)
     cwd_label.set_tooltip_text(session.cwd)
     titles.pack_start(title_label, False, False, 0)
     titles.pack_start(cwd_label, False, False, 0)
     top.pack_start(titles, True, True, 0)
     box.pack_start(top, False, False, 0)
+
+    # Checkbutton: Não mostrar novamente
+    show_again = Gtk.CheckButton(label="Não mostrar novamente")
+    show_again.get_style_context().add_class("dialog-check")
+    # Load current setting
+    current_setting = get_setting("dont_show_close_confirmation", False)
+    show_again.set_active(current_setting)
+    box.pack_start(show_again, False, False, 12)
 
     body = Gtk.Label(
         label=(
@@ -89,20 +143,19 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     cancel_button.set_can_default(True)
     cancel_button.connect("clicked", lambda *_: dialog.response(Gtk.ResponseType.CANCEL))
 
-    close_button = Gtk.Button(label="Encerrar")
-    close_button.get_style_context().add_class("dialog-btn")
-    close_button.get_style_context().add_class("destructive")
-    close_button.connect("clicked", lambda *_: dialog.response(Gtk.ResponseType.ACCEPT))
+    delete_button = Gtk.Button(label="Excluir")
+    delete_button.get_style_context().add_class("dialog-btn destructive")
+    delete_button.connect("clicked", lambda *_: dialog.response(Gtk.ResponseType.APPLY))
 
     buttons.pack_start(cancel_button, False, False, 0)
-    buttons.pack_start(close_button, False, False, 0)
+    buttons.pack_start(delete_button, False, False, 0)
     box.pack_start(buttons, False, False, 0)
 
-    def on_key_press(_widget, event) -> bool:
-        if event.keyval == Gdk.KEY_Escape:
-            dialog.response(Gtk.ResponseType.CANCEL)
-            return True
-        return False
+    # Handle the checkbutton state
+    def on_toggle_active(_widget, *args):
+        set_setting("dont_show_close_confirmation", show_again.get_active())
+
+    show_again.connect("toggled", on_toggle_active)
 
     dialog.connect("key-press-event", on_key_press)
 
@@ -113,7 +166,15 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
         response = dialog.run()
     finally:
         dialog.destroy()
-    return response == Gtk.ResponseType.ACCEPT
+    return response == Gtk.ResponseType.APPLY
+
+
+def on_key_press(widget, event):
+    """Handle Escape key to cancel."""
+    from gi.repository import Gtk
+
+    if event.keyval == Gtk.Key.Escape:
+        widget.get_toplevel().response(Gtk.ResponseType.CANCEL)
 
 
 def show_error(parent: Gtk.Window | None, title: str, message: str) -> None:

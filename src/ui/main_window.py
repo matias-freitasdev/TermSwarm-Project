@@ -70,7 +70,8 @@ class MainWindow(Gtk.Window):
 
         self._closing = False
         self._confirming = False
-        self._window_maximized = bool(settings.window_maximized)
+        if settings is not None:
+            self._window_maximized = bool(settings.window_maximized)
         self._save_source = 0
         self._first_session_source = 0
         self._position_idle = 0
