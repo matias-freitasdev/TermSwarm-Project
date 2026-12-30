@@ -11,4 +11,3 @@ Categories=System;TerminalEmulator;
 Keywords=terminal;shell;console;agente;ia;sessões;abas;
 StartupNotify=true
 StartupWMClass=TermSwarm
-SingleMainWindow=true

@@ -1,0 +1,18 @@
+TermSwarm — copyright e termos
+==============================
+
+Copyright (c) 2026 TermSwarm contributors.
+
+Este pacote é construído a partir da árvore local do projeto TermSwarm
+para instalação nos sistemas dos próprios mantenedores/usuários.
+Ainda não há um arquivo de licença no repositório; até que uma licença
+seja publicada, todos os direitos são reservados pelos autores.
+
+Os arquivos em ``assets/`` (swarm_logo.jpeg e as imagens de
+identidade dos agentes — codex.png, claude.webp, gemini.png,
+opencode.png) são marcas/logotipos de seus respectivos titulares e são
+incluídos apenas para fins de identificação visual dentro do
+aplicativo.
+
+O empacotamento em si (build-deb.sh, packaging/) pode ser reutilizado
+nos mesmos termos do projeto.

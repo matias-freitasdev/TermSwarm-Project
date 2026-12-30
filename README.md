@@ -1,363 +1,526 @@
+<p align="center">
+  <img src="assets/swarm_logo.jpeg" alt="TermSwarm logo" width="180">
+</p>
+
 # TermSwarm
 
-Terminal gráfico nativo para Linux com **sessões independentes de shell**, feito em
-Python 3 + GTK 3 + PyGObject + VTE 2.91. Cada sessão tem seu próprio PTY, shell,
-diretório de trabalho, histórico de rolagem e estado; trocar de sessão não reinicia
-nem suspende o que está rodando nela. Não usa Electron, Node, tmux nem serviços
-externos.
+**TermSwarm** is a native Linux graphical terminal with independent shell
+sessions, built in Python 3 + GTK 3 + PyGObject + VTE 2.91.
 
-A interface é em português e usa uma barra lateral cinza-escura com seleção em roxo
-escuro, área de terminal ocupando o restante da janela e preferências visuais
-persistidas em JSON.
+## Table of contents
 
-## Ambiente verificado
+1. [Description](#description)
+2. [Main features](#main-features)
+3. [Screenshots](#screenshots)
+4. [Technologies and architecture](#technologies-and-architecture)
+5. [System requirements and dependencies](#system-requirements-and-dependencies)
+6. [Installation on Linux Mint/Ubuntu and other compatible distributions](#installation-on-linux-mintubuntu-and-other-compatible-distributions) — dependencies, [`.deb` package](#debian-package-deb-package), [local install](#local-installation)
+7. [Running without installing](#running-without-installing)
+8. [Local installation](#local-installation)
+9. [Uninstallation](#uninstallation)
+10. [Using sessions and switching between terminals](#using-sessions-and-switching-between-terminals)
+11. [Creating sessions of Codex, Claude Code, Gemini CLI and OpenCode](#creating-sessions-of-codex-claude-code-gemini-cli-and-opencode)
+12. [Quota bar and per-provider limitations](#quota-bar-and-per-provider-limitations)
+13. [Keyboard shortcuts](#keyboard-shortcuts)
+14. [Available settings](#available-settings)
+15. [Project directory structure](#project-directory-structure)
+16. [Running the tests](#running-the-tests)
+17. [Known limitations](#known-limitations)
+18. [Roadmap](#roadmap)
+19. [Contributing and license](#contributing-and-license)
 
-| Item | Versão / observação |
-| --- | --- |
-| Sistema | Linux Mint 22.3 Xfce (base Ubuntu 24.04) |
-| Kernel | 6.8.0-146-generic |
-| Sessão gráfica | X11, `DISPLAY=:0.0` |
-| Python | 3.12.3 |
-| PyGObject | 3.48.2 |
-| GTK | 3.24.41 |
-| VTE | 0.76.0 (API 2.91) |
-| GLib | 2.80.0 |
-| Bash | 5.2.21 |
-| fish | usado para validar o fallback de diretório atual via `/proc` |
-| zsh | não instalado no ambiente; o shim é gerado, mas o teste opcional de sintaxe foi pulado |
+## Description
 
-Dependências do sistema (já presentes em uma instalação padrão do Linux Mint; não
-é necessário `pip install` para executar o TermSwarm):
+TermSwarm solves the problem of managing multiple terminal sessions in a
+single graphical window. Each session gets its own PTY, shell, working
+directory, scrollback and state; switching between sessions does not
+restart or suspend what is running in them. It does not use Electron,
+Node, tmux or external services.
+
+The interface is written in Portuguese. It has a dark sidebar with
+dark-purple selection, a terminal area occupying the rest of the window,
+and visual preferences persisted in JSON.
+
+## Main features
+
+- **Independent sessions:** each `Terminal N` has its own PTY, shell,
+  `cwd`, scrollback and state. Processes in the foreground keep running
+  when switching sessions.
+- **Monotonic numbering:** in the same run, `Terminal 1`, `Terminal 2`,
+  … never reuse a deleted number.
+- **Sidebar:** titled "Terminais", with a `+` button, a scrollable list
+  of rows (icon, name, current directory, a discrete activity
+  indicator, delete button), selection in dark purple and a draggable
+  divider of adjustable width.
+- **Collapsible sidebar:** a button in the header hides/shows the
+  sidebar. The `sidebar-hidden` CSS class is applied to the paned, and
+  the preferred width (`settings.sidebar_width`) is preserved.
+- **New Tab (Nova aba):** a fixed button in the sidebar footer opens a
+  menu with Codex, Claude Code, Gemini CLI and OpenCode (only installed
+  ones are selectable), plus "Terminal normal". Selecting an agent
+  creates an independent session running the real CLI in the terminal.
+- **Agent identity in the sidebar:** agent session rows show the
+  real brand images from `assets/`:
+  `assets/codex.png`, `assets/claude.webp`, `assets/gemini.png` and
+  `assets/opencode.png`. Terminal rows keep the terminal icon.
+- **Model detection:** for Codex (session transcripts), Claude Code
+  (official status line) and Gemini CLI (session JSONL), the session
+  name becomes `Label — Model` once the model is detected. OpenCode
+  has no model detection yet (its name stays `OpenCode`).
+- **Quota bar:** agent session rows show a discrete quota bar below
+  the name, with green/yellow/orange/red/unavailable states. See
+  [Quota bar and per-provider limitations](#quota-bar-and-per-provider-limitations).
+- **Activity indicator:** a small dot per row that stays on for ~1.1 s
+  after the session produced output.
+- **Close with confirmation:** the trash icon opens a dialog naming
+  the terminal and warning that its processes will be terminated.
+  "Cancelar" (default, or `Esc`) does nothing; "Encerrar" kills only
+  that session.
+- **Appearance:** an "Aa" popover in the header for font size and
+  scrollback; font shortcuts; draggable divider; width, window size
+  and maximized state persisted.
+- **Current directory:** the integrated shell emits OSC 7 at each
+  prompt (Bash via a temporary `--rcfile`; zsh via a `ZDOTDIR`
+  shim), without touching `~/.bashrc` or `~/.zshrc`. Other shells
+  fall back to polling `/proc/<pid>/cwd` every 1.5 s.
+
+## Screenshots
+
+This repository does not include screenshots.
+
+## Technologies and architecture
+
+TermSwarm uses only system packages (no PyPI dependencies at runtime).
+The stack is: Python 3, GTK 3, PyGObject, VTE 2.91, GLib.
+
+```
+app.py                      entry point
+install.sh                  local install/uninstall script
+packaging/termswarm.desktop desktop entry
+requirements.txt            runtime dependencies (system packages)
+requirements-dev.txt        pytest (tests only)
+pytest.ini                  pytest configuration
+src/
+  main.py                   CLI, checks for root/DISPLAY/GI
+  application.py           Gtk.Application, Unix signals, CSS, runtime dir
+  paths.py / version.py    paths and version
+  config/
+    settings.py            Settings, defaults, validation and limits
+    storage.py             atomic JSON read/write of preferences
+  terminal/
+    shell_integration.py   environment, temporary bash rcfile, zsh shim
+    terminal_session.py    VTE widget, PTY, OSC 7, cwd fallback, fg check
+    session_manager.py     creation, numbering, selection, closing, shutdown
+    process_manager.py     collect and terminate asynchronously via /proc + GLib
+    cwd_tracker.py         OSC 7 parser and formatting with ~
+  ui/
+    main_window.py         window, header, shortcuts, popover, paned, closing
+    sidebar.py / session_item.py  session list, rows, activity indicator
+    terminal_view.py       terminal page with VTE, scrollbar and context menu
+    dialogs.py             confirm/close dialogs and errors
+    theme.py / icons.py    CSS loading and cached SVG icon loading
+  resources/
+    styles/theme.css       dark/purple theme
+    icons/*.svg            icons (plus, sidebar, terminal, trash, ...)
+tests/                       automated tests (pytest)
+assets/                     logo and agent brand images
+```
+
+Flow summary:
+
+1. `TermSwarmApplication.do_startup` loads preferences, installs the
+   CSS, creates a private temporary directory
+   (`/tmp/termswarm-*`) for shell integration files and registers
+   handlers for `SIGTERM`, `SIGINT` and `SIGHUP` in the GLib loop.
+2. `MainWindow` builds the header (title, "Aa" button and controls) and
+   a `Gtk.Paned` with the sidebar and a `Gtk.Stack` of terminal pages.
+3. `SessionManager` creates each `TerminalSession`; the VTE opens
+   the PTY and runs the user's shell (`$SHELL` or the passwd shell),
+   with `TERM=xterm-256color`, `COLORTERM=truecolor`,
+   `TERMSWARM=1` and
+   `TERMSWARM_SESSION_ID=<execution-id>-<number>`.
+4. The shell emits OSC 7, updating the current directory in the
+   sidebar. The VTE handles rendering, colors, Unicode, resizing
+   and scrollback.
+5. Visual changes update the interface immediately and are saved
+   with a 400 ms debounce; on close, preferences are saved again.
+
+Process termination protocol (see [Known limitations](#known-limitations)
+for details): `SIGTERM` first, then `SIGHUP` for shells, then
+`SIGKILL` after a 2 s grace; processes are matched by session roots,
+descendants, session group, and the `TERMSWARM_SESSION_ID` env tag.
+
+## System requirements and dependencies
+
+Verified environment: Linux Mint 22.3 Xfce (Ubuntu 24.04 base),
+kernel 6.8.0-146-generic, X11 with `DISPLAY=:0.0`, Python 3.12.3,
+PyGObject 3.48.2, GTK 3.24.41, VTE 0.76.0 (API 2.91), GLib 2.80.0,
+Bash 5.2.21. `fish` is used to validate the cwd fallback; `zsh` is not
+installed in the verified environment (the zsh shim is generated, but
+the optional syntax test is skipped).
+
+System packages (already present in a standard Linux Mint install;
+no `pip install` needed):
 
 ```bash
 sudo apt install python3 python3-gi python3-gi-cairo \
                  gir1.2-gtk-3.0 gir1.2-vte-2.91
 ```
 
-`fonts-jetbrains-mono` é opcional: é a fonte padrão e há fallback automático do
-Pango caso não esteja instalada. O ambiente foi verificado em X11; Wayland puro não
-foi testado (o GTK 3 também funciona via XWayland, mas isso não foi validado aqui).
+`fonts-jetbrains-mono` is optional (it is the default font and
+Pango falls back automatically if absent). Pure Wayland was not
+tested; GTK 3 works via XWayland.
 
-## Como executar
+## Installation on Linux Mint/Ubuntu and other compatible distributions
 
-Sem instalar nada, a partir da pasta do projeto:
+The runtime system packages (already present on a standard Linux Mint
+install) are:
+
+```bash
+sudo apt install python3 python3-gi python3-gi-cairo \
+                 gir1.2-gtk-3.0 gir1.2-vte-2.91
+```
+
+For a system-wide install with an application-menu entry, use the
+[`.deb` package](#debian-package-deb-package) below. For a per-user
+install without `sudo`, see [Local installation](#local-installation).
+
+### Debian package (`.deb`)
+
+The recommended way to install TermSwarm system-wide on Linux Mint,
+Ubuntu and Debian is the generated `.deb` package. It adds the
+`termswarm` command to `/usr/bin`, installs the application under
+`/usr/lib/termswarm`, and registers an application-menu entry using the
+official logo (`assets/swarm_logo.jpeg`, rasterized to hicolor PNGs).
+
+#### Build the package
+
+From the project root:
+
+```bash
+./build-deb.sh
+# -> dist/termswarm_0.1.0_amd64.deb
+```
+
+Build requirements: `dpkg-deb` (already present on Debian/Ubuntu) and
+`python3`; icon regeneration uses Pillow (`python3-pil`) or
+PyGObject/GdkPixbuf (already required to run the app). The PNG icon set
+is committed under `packaging/hicolor/` and can be regenerated from the
+JPEG logo at any time:
+
+```bash
+python3 packaging/generate_icons.py   # rewrites packaging/hicolor/
+./build-deb.sh --skip-icons           # or build reusing the committed PNGs
+```
+
+#### Install
+
+```bash
+# Resolves all dependencies automatically (recommended):
+sudo apt install ./dist/termswarm_0.1.0_amd64.deb
+
+# Or with dpkg, then fix dependencies if apt reported missing ones:
+sudo dpkg -i dist/termswarm_0.1.0_amd64.deb
+sudo apt -f install
+```
+
+What the package installs:
+
+| Path | Contents |
+| --- | --- |
+| `/usr/bin/termswarm` | launcher wrapper (`exec python3 -B /usr/lib/termswarm/app.py "$@"`, no bytecode writes into `/usr`) |
+| `/usr/lib/termswarm/` | `app.py`, `src/` and `assets/` (code, CSS, SVG icons, agent images) |
+| `/usr/share/applications/io.github.termswarm.TermSwarm.desktop` | menu entry (`Exec=/usr/bin/termswarm`, `Icon=termswarm`) |
+| `/usr/share/icons/hicolor/<size>/apps/termswarm.png` | logo in 16, 22, 24, 32, 48, 64, 128, 256 and 512 px |
+| `/usr/share/doc/termswarm/` | copyright and changelog |
+
+Declared dependencies: `python3 (>= 3.10)`, `python3-gi`,
+`python3-gi-cairo`, `gir1.2-gtk-3.0`, `gir1.2-vte-2.91`,
+`gir1.2-gdkpixbuf-2.0` and `hicolor-icon-theme`. Recommended packages:
+`desktop-file-utils` (menu cache refresh), `fonts-jetbrains-mono`
+(default font) and `webp-pixbuf-loader` (renders the Claude WebP agent
+image; without it the bundled SVG fallback is used).
+
+After installation, launch TermSwarm from the application menu (search
+for "TermSwarm") or from a terminal:
+
+```bash
+termswarm
+termswarm --version     # TermSwarm 0.1.0
+```
+
+The package maintainer scripts run `update-desktop-database` and
+`gtk-update-icon-cache`, so the menu entry and icon appear without
+logging out.
+
+#### Uninstall the package
+
+```bash
+sudo apt remove termswarm      # keeps ~/.config/termswarm preferences
+# or: sudo dpkg -r termswarm
+```
+
+Removal deletes `/usr/bin/termswarm`, `/usr/lib/termswarm`, the desktop
+entry and the installed icons, then refreshes the menu/icon caches.
+Preferences in `~/.config/termswarm/` are never touched; delete that
+folder manually for a full reset.
+
+> **Coexistence with the per-user installer:** a launcher or menu entry
+> created by `./install.sh` in `~/.local` takes precedence over the
+> system package (standard XDG ordering). To validate or use the `.deb`
+> entry, remove the per-user copy first with `./install.sh --uninstall`.
+
+## Running without installing
+
+From the project folder:
 
 ```bash
 ./app.py
 ```
 
-Opções:
+Options:
 
 ```bash
-./app.py --help      # ajuda
+./app.py --help      # help
 ./app.py --version   # TermSwarm 0.1.0
-./app.py --debug     # log detalhado em stderr
+./app.py --debug     # detailed logs on stderr
 ```
 
-O TermSwarm exige uma sessão gráfica (`DISPLAY` ou `WAYLAND_DISPLAY`), recusa-se a
-rodar como `root` e verifica as dependências GTK/VTE antes de abrir a janela.
+TermSwarm requires a graphical session (`DISPLAY` or
+`WAYLAND_DISPLAY`), refuses to run as `root`, and checks the
+GTK/VTE dependencies before opening the window.
 
-### Instalação local (por usuário)
+## Local installation
 
 ```bash
 ./install.sh
 ```
 
-O instalador **não usa sudo** e grava apenas no diretório do usuário:
+The installer **does not use sudo** and writes only into the current
+user's directories:
 
-- `~/.local/bin/termswarm` — link simbólico para `app.py`;
-- `~/.local/share/applications/io.github.termswarm.TermSwarm.desktop` — entrada no menu;
-- `~/.local/share/icons/hicolor/scalable/apps/termswarm.svg` — ícone.
+- `~/.local/bin/termswarm` — symlink to `app.py`
+- `~/.local/share/applications/io.github.termswarm.TermSwarm.desktop` — menu entry
+- `~/.local/share/icons/hicolor/<size>/apps/termswarm.png` — logo icons
+  generated from `assets/swarm_logo.jpeg` (the legacy SVG icon is removed
+  from the user theme to avoid shadowing the new logo)
 
-Depois, execute `termswarm` (se `~/.local/bin` estiver no `PATH`) ou procure
-“TermSwarm” no menu de aplicativos. Para remover:
+Then run `termswarm` (if `~/.local/bin` is in `PATH`) or look for
+"TermSwarm" in the application menu. To remove:
 
 ```bash
 ./install.sh --uninstall
 ```
 
-A desinstalação remove o launcher, o `.desktop` e o ícone, mas preserva as
-preferências. O projeto pode ser movido ou apagado depois; nesse caso, rode
-`./install.sh` novamente a partir do novo local (ou `--uninstall` antes de apagar).
+Uninstallation removes the launcher, the `.desktop` and the icon, but
+keeps the preferences. The project can be moved or deleted afterwards;
+re-run `./install.sh` from the new location (or `--uninstall` first).
 
-## Recursos
+## Uninstallation
 
-- **Sessões independentes:** cada “Terminal N” tem PTY, shell, `cwd`, scrollback e
-  estado próprios. Processos em primeiro plano continuam rodando ao trocar de
-  sessão.
-- **Numeração monotônica:** na mesma execução, “Terminal 1”, “Terminal 2”… nunca
-  reutiliza um número apagado. Ao reiniciar o TermSwarm, começa em “Terminal 1” e
-  nenhuma sessão é restaurada.
-- **Barra lateral:** título “Terminais”, botão `+`, lista com rolagem vertical,
-  linhas com ícone, nome, diretório atual e indicador discreto de atividade,
-  seleção em roxo escuro e divisória de largura arrastável.
-- **Diretório atual:** o shell integrado emite OSC 7 a cada prompt (Bash via
-  `--rcfile` temporário; zsh via shim de `ZDOTDIR`), sem modificar `~/.bashrc` nem
-  `~/.zshrc`. Para outros shells (fish, dash etc.) há fallback consultando
-  `/proc/<pid>/cwd` a cada 1,5 s.
-- **Fechamento com confirmação:** o ícone de lixeira abre um diálogo nomeando o
-  terminal e avisando que os processos serão encerrados. “Cancelar” (padrão, ou
-  `Esc`) não altera nada; “Encerrar” mata apenas aquela sessão.
-- **Aparência:** popover “Aa” no cabeçalho para tamanho da fonte e linhas de
-  histórico; atalhos de fonte; divisória arrastável; largura, tamanho da janela e
-  estado maximizado persistidos.
-- **Preferências:** `~/.config/termswarm/settings.json` (ou
-  `$XDG_CONFIG_HOME/termswarm/settings.json`), gravado de forma atômica e somente
-  com as chaves visuais:
-
-  ```json
-  {
-    "sidebar_width": 264,
-    "font_family": "JetBrains Mono",
-    "font_size": 11,
-    "scrollback_lines": 10000,
-    "window_width": 1120,
-    "window_height": 720,
-    "window_maximized": false
-  }
-  ```
-
-  Valores inválidos ou fora dos limites são normalizados na leitura. Nenhuma
-  informação de sessão, PID ou comando é armazenada. `font_family` é validada e
-  aplicada a partir do JSON; a interface ajusta tamanho da fonte e histórico.
-
-## Atalhos
-
-| Atalho | Ação |
-| --- | --- |
-| `Ctrl+Shift+T` | Nova sessão |
-| `Ctrl+Tab` | Próxima sessão (circular) |
-| `Ctrl+Shift+Tab` | Sessão anterior (circular) |
-| `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Seleciona a 1ª, 2ª ou 3ª sessão da barra lateral |
-| `Ctrl+W` | **Contextual:** no prompt do shell, abre o diálogo de encerramento; com um trabalho/TUI em primeiro plano, repassa o atalho ao programa |
-| `Ctrl+Shift+W` | Abre o diálogo de encerramento da sessão ativa, independentemente do processo em primeiro plano |
-| `Ctrl+Shift+C` | Copia a seleção para a área de transferência e para a seleção primária |
-| `Ctrl+Shift+V` | Cola a área de transferência (com bracketed paste quando o programa suporta) |
-| `Ctrl+=` / `Ctrl++` | Aumenta a fonte |
-| `Ctrl+-` | Diminui a fonte |
-| `Ctrl+0` | Restaura a fonte para 11 pt |
-| `Esc` | Cancela o diálogo de encerramento |
-
-O `Ctrl+W` contextual compara o grupo de processos em primeiro plano do PTY
-(`tcgetpgrp`) com o grupo do shell: se forem iguais, o shell está no prompt e o
-atalho abre o diálogo; caso contrário (`cat`, `nano`, `less`, `top` etc.), ele é
-entregue ao programa. Também há menu de contexto com “Copiar” e “Colar”.
-
-## Arquitetura
-
-```
-app.py                      ponto de entrada executável
-install.sh                  instalação/remoção local por usuário
-packaging/termswarm.desktop modelo da entrada de menu
-requirements.txt            dependências do sistema documentadas
-requirements-dev.txt        pytest (somente testes)
-pytest.ini                  configuração dos testes
-src/
-  main.py                   CLI, checagens de root/DISPLAY/GI
-  application.py            Gtk.Application, sinais Unix, CSS, runtime dir
-  paths.py / version.py     caminhos e versão
-  config/
-    settings.py             Settings, padrões, validação e limites
-    storage.py              leitura/gravação atômica do JSON
-  terminal/
-    shell_integration.py    ambiente, rcfile temporário do bash, shim do zsh
-    terminal_session.py     widget VTE, PTY, OSC 7, fallback de cwd, fg check
-    session_manager.py      criação, numeração, seleção, fechamento, shutdown
-    process_manager.py      coleta e encerramento assíncrono via /proc + GLib
-    cwd_tracker.py          parser de URI OSC 7 e formatação com ~
-  ui/
-    main_window.py          janela, cabeçalho, atalhos, popover, paned, fechamento
-    sidebar.py / session_item.py  lista de sessões, linhas, indicador de atividade
-    terminal_view.py        página com VTE, scrollbar e menu de contexto
-    dialogs.py              diálogo de confirmação e erros
-    theme.py / icons.py     carga de CSS e cache de ícones SVG
-  resources/
-    styles/theme.css        tema escuro/roxo
-    icons/*.svg             ícones
-tests/                      testes automatizados (pytest)
-```
-
-Fluxo resumido:
-
-1. `TermSwarmApplication.do_startup` carrega as preferências, instala o CSS, cria um
-   diretório temporário privado `/tmp/termswarm-*` para os arquivos de integração
-   do shell e registra handlers de `SIGTERM`, `SIGINT` e `SIGHUP` no laço GLib.
-2. `MainWindow` monta o cabeçalho (`Gtk.HeaderBar` com título, “Aa” e controles) e
-   um `Gtk.Paned` com a barra lateral e um `Gtk.Stack` de páginas de terminal.
-3. `SessionManager` cria cada `TerminalSession`; o VTE abre o PTY e executa o shell
-   do usuário (`$SHELL` ou shell do passwd), com `TERM=xterm-256color`,
-   `COLORTERM=truecolor`, `TERMSWARM=1` e
-   `TERMSWARM_SESSION_ID=<id-da-execução>-<número>`.
-4. O OSC 7 emitido pelo shell atualiza o diretório na barra lateral; o VTE trata
-   renderização, cores, Unicode, redimensionamento e scrollback.
-5. Alterações visuais atualizam a interface imediatamente e são gravadas com
-   debounce de 400 ms; ao fechar, as preferências são salvas novamente.
-6. No fechamento da janela ou por sinal, o `SessionManager` encerra todas as
-   sessões e só então a janela é destruída e a aplicação termina, removendo o
-   diretório temporário.
-
-## Gerenciamento de processos e riscos
-
-Cada shell iniciado pelo VTE é líder de sessão e de grupo de processos. A coleta
-de alvos de uma sessão combina quatro critérios:
-
-1. **Raiz:** PID do shell + horário de início (`starttime` de `/proc/<pid>/stat`)
-   conferem, e o processo não é zumbi — isso evita matar um PID reutilizado.
-2. **Descendentes:** percorre `ppid` a partir das raízes vivas.
-3. **Mesma sessão/grupo:** processos cujo `session` ou `pgrp` pertence a uma raiz
-   viva.
-4. **Tag de ambiente:** processos cujo `/proc/<pid>/environ` contém
-   `TERMSWARM_SESSION_ID` com o token de alguma sessão sendo encerrada. Isso
-   alcança processos que fizeram `setsid`, foram adotados pelo init ou ficaram
-   órfãos, desde que tenham herdado a variável.
-
-O encerramento é assíncrono (sem bloquear a interface), com reavaliação a cada
-50 ms para capturar processos criados durante a limpeza:
-
-1. `SIGTERM` em todos os alvos da sessão (ou de todas as sessões, no fechamento
-   geral).
-2. `SIGHUP` apenas nos shells principais, e somente quando não restam outros
-   processos da sessão (assim um agente em primeiro plano recebe `SIGTERM` e tem
-   chance de encerrar com calma).
-3. Após 2 s de carência, `SIGKILL` em quem ainda restar; aguarda até 1 s e
-   registra eventuais sobreviventes.
-4. Ao apagar uma sessão, só os alvos daquela sessão são sinalizados. Ao fechar a
-   janela ou receber `SIGTERM`/`SIGINT`/`SIGHUP`, todas as sessões são encerradas
-   antes de a aplicação sair; o diretório temporário é removido. Quando a última
-   sessão termina naturalmente (`exit`), a aplicação faz a mesma varredura e sai.
-
-Riscos e limites conhecidos:
-
-- **`setsid` + ambiente limpo:** um processo que cria nova sessão, apaga o
-  ambiente (por exemplo, `env -i`) e fica órfão depois que o shell/pai morre não é
-  mais detectável por nenhum dos critérios. O `TERMSWARM_SESSION_ID` só ajuda
-  enquanto a variável for preservada. Um daemon `setsid` que mantém a tag **é**
-  encerrado (coberto pelos testes).
-- **`SIGKILL` no próprio TermSwarm, queda de energia ou falha catastrófica:** não
-  há como executar limpeza nesses casos; processos filhos podem ficar órfãos. O
-  TermSwarm trata fechamento normal da janela, `SIGTERM`, `SIGINT` e `SIGHUP`.
-  Não há recuperação de sessões após queda, por decisão de escopo.
-- **Processos não cooperativos ou inacessíveis:** um processo em estado
-  uninterruptible (`D`) pode não morrer nem com `SIGKILL`; processos de outro
-  usuário não são nossos alvos. Se algum alvo resistir, ele é registrado em log
-  (`remaining`) em vez de ser silenciosamente ignorado.
-- **Serviços externos:** se um comando da sessão registrar algo em `systemd
-  --user`, `cron`, `at` etc., esse serviço passa a pertencer ao gerenciador
-  externo, não à sessão, e não é alvo do encerramento.
-- **Reutilização de PID:** sinais só são enviados se o `starttime` ainda
-  corresponder ao processo coletado; zumbis e PIDs 0/1 ou o próprio TermSwarm
-  nunca são sinalizados.
-
-## Etapas de verificação realizadas
-
-1. **Ambiente e inicialização:** conferência de versões (Python, PyGObject, GTK,
-   VTE, GLib, Bash), `./app.py --help`, `--version`, recusa sem `DISPLAY`
-   (código de saída 1) e revisão da recusa de execução como root, além de logs
-   sem erros de CSS ou tracebacks.
-2. **Interface:** capturas de tela em X11 cobrindo layout, tema, cabeçalho, barra
-   lateral, popover “Aa”, menu de contexto e diálogo de confirmação.
-3. **Sessões e ciclo de vida:** criação por `+` e `Ctrl+Shift+T`, numeração
-   monotônica (1, 2, 3 → apagar 2 → próximo é 4), nova execução começando em 1,
-   troca por `Ctrl+Tab`/`Ctrl+Shift+Tab`/`Ctrl+1..3`, saída natural escolhendo
-   vizinha (próxima ou anterior) e fechamento do app quando a última sessão sai.
-4. **Terminal e preservação de estado:** cores ANSI, Unicode, `ls --color`,
-   scrollbar sobreposta em saída longa, `top`, `less`, `nano 7.2` mantendo estado
-   ao alternar de sessão, redimensionamento do PTY conferido com `stty size`.
-5. **Diálogo e encerramento por sessão:** `Ctrl+Shift+W` e lixeira abrem o
-   diálogo; `Esc`/“Cancelar” não altera nada; “Encerrar” mata o shell alvo e um
-   filho `disowned` (`sleep`), mantendo as outras sessões intactas. Confirmado
-   também o `Ctrl+W` contextual: no prompt abre o diálogo; em `cat` é repassado;
-   no `nano` abre a busca do próprio editor.
-6. **Copiar/colar e preferências:** seleção com mouse, copiar/colar por atalho e
-   menu, colagem com bracketed paste; fonte 11 → 13 → 11, `Ctrl+0`, histórico
-   10000 → 25000, largura da barra (264 → 338) e janela redimensionada; recarga
-   do app restaurando os valores. Verificado também que encolher a janela para
-   900×600 não salva uma largura espremida da barra e que voltar ao tamanho maior
-   restaura a largura escolhida.
-7. **Fechamento completo:** fechamento pela janela (`wmctrl -i -c`) e `SIGTERM`
-   do aplicativo, com filhos obedientes ao `TERM` (mortos em ~130 ms), filho que
-   ignora `TERM` (`trap "" TERM` — morto após a carência, ~2,1 s) e daemon
-   `setsid` com a tag (morto); um processo `setsid` sem relação e outro com tag
-   diferente permaneceram vivos. Aplicativo encerrado, nenhum shell restante e
-   `/tmp/termswarm-*` removido.
-8. **Shells:** Bash real em PTY emitindo OSC 7 antes do `PROMPT_COMMAND` do
-   usuário (formas string e array preservadas); fish iniciado com atualização de
-   `cwd` via fallback `/proc`. O shim do zsh é gerado, mas não foi executado ao
-   vivo porque o zsh não está instalado.
-9. **Instalação:** `./install.sh`, validação do `.desktop` com
-   `desktop-file-validate`, abertura pelo menu com `gtk-launch`, execução de
-   `~/.local/bin/termswarm --version`, `--uninstall` e reinstalação.
-
-## Testes automatizados
+For the `.deb` package:
 
 ```bash
-python3 -m pip install --user -r requirements-dev.txt   # se pytest não estiver instalado
+sudo apt remove termswarm      # or: sudo dpkg -r termswarm
+```
+
+For the per-user installation:
+
+```bash
+./install.sh --uninstall
+```
+
+Both remove the launcher, the `.desktop` file and the icons, but keep
+the preferences in `~/.config/termswarm/`. For the local installer the
+project files stay in place; delete them if you no longer want to keep
+the project. To also erase preferences:
+
+```bash
+rm -rf ~/.config/termswarm
+```
+
+## Using sessions and switching between terminals
+
+- Click a row in the sidebar to select it.
+- `Ctrl+Tab` selects the next session (circular).
+- `Ctrl+Shift+Tab` selects the previous session (circular).
+- `Ctrl+1`, `Ctrl+2`, `Ctrl+3` select the 1st, 2nd or 3rd session
+  in the sidebar list.
+- `Ctrl+Shift+T` creates a new terminal session.
+- `Esc` cancels the close dialog; "Cancelar" (default) does nothing.
+- The trash icon on a row opens the close dialog for that session.
+
+## Creating sessions of Codex, Claude Code, Gemini CLI and OpenCode
+
+Use the **New Tab (Nova aba)** button at the bottom of the sidebar.
+The menu lists Codex, Claude Code, Gemini CLI, OpenCode (only when
+installed) and "Terminal normal".
+
+Selecting an agent creates an independent session that runs the real
+CLI in the terminal. The session name is the agent label (e.g.,
+"Gemini"); once the model is detected, it becomes
+`Label — Model` (e.g., "Gemini — 2.5 Flash"). Each agent row shows
+the agent logo from `assets/` (codex.png, claude.webp, gemini.png,
+opencode.png) and the quota bar.
+
+Model detection:
+
+- **Codex:** reads model metadata from local session transcripts.
+- **Claude Code:** reads model and quota from the official status
+  line (a temporary statusline script is created per session; the
+  cache file is written with mode 0600).
+- **Gemini CLI:** reads model metadata from the session JSONL file.
+- **OpenCode:** no model detection (the name stays "OpenCode").
+
+## Quota bar and per-provider limitations
+
+Agent session rows show a discrete quota bar below the name, with a
+label of the usage percentage. The bar uses colors:
+
+- green: low usage (< 50%)
+- yellow: medium usage (50–75%)
+- orange: high usage (75–90%)
+- red: critical usage (>= 90%)
+- gray (dashed): unavailable
+
+Quota is real data per provider, shared across all sessions of that
+provider. Sources:
+
+- **Codex:** official JSON-RPC to the Codex app-server
+  (`account/rateLimits/read`).
+- **Claude Code:** official status line (model and rate limits).
+- **Gemini CLI:** unavailable (no external API for quota).
+- **OpenCode:** unavailable (no external API for quota).
+
+No quota data is invented; when no source is available the state is
+explicitly `unavailable`.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+Shift+T` | New terminal session |
+| `Ctrl+Tab` | Next session (circular) |
+| `Ctrl+Shift+Tab` | Previous session (circular) |
+| `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Select the 1st, 2nd or 3rd session in the sidebar |
+| `Ctrl+W` | **Contextual:** at the shell prompt, opens the close dialog; with a program in the foreground, passes the shortcut to the program |
+| `Ctrl+Shift+W` | Opens the close dialog of the active session, regardless of the foreground program |
+| `Ctrl+Shift+C` | Copy the selection to the clipboard and primary selection |
+| `Ctrl+Shift+V` | Paste from the clipboard (with bracketed paste when supported) |
+| `Ctrl+=` / `Ctrl++` | Increase font size |
+| `Ctrl+-` | Decrease font size |
+| `Ctrl+0` | Restore font size to 11 pt |
+| `Esc` | Cancel the close dialog |
+
+## Available settings
+
+Preferences are stored in `~/.config/termswarm/settings.json` (or
+`$XDG_CONFIG_HOME/termswarm/settings.json`), written atomically.
+Only visual keys are stored:
+
+```json
+{
+  "sidebar_width": 264,
+  "font_family": "JetBrains Mono",
+  "font_size": 11,
+  "scrollback_lines": 10000,
+  "window_width": 1120,
+  "window_height": 720,
+  "window_maximized": false
+}
+```
+
+Invalid or out-of-range values are normalized on read. No session,
+PID or command information is stored. `font_family` is validated and
+applied from the JSON.
+
+## Project directory structure
+
+```
+app.py                      entry point executable
+install.sh                  install/uninstall script (per-user)
+packaging/termswarm.desktop desktop entry model
+requirements.txt            runtime dependencies (system packages)
+requirements-dev.txt       pytest (tests only)
+pytest.ini                  pytest configuration
+src/
+  main.py                   CLI, checks for root/DISPLAY/GI
+  application.py           Gtk.Application, Unix signals, CSS, runtime dir
+  paths.py / version.py    paths and version
+  config/
+    settings.py             Settings, defaults, validation and limits
+    storage.py             atomic JSON read/write of preferences
+  terminal/
+    shell_integration.py    environment, bash rcfile, zsh shim
+    terminal_session.py     VTE widget, PTY, OSC 7, cwd fallback, fg check
+    session_manager.py      creation, numbering, selection, closing, shutdown
+    process_manager.py      collect and terminate asynchronously via /proc + GLib
+    cwd_tracker.py          OSC 7 parser and formatting with ~
+  ui/
+    main_window.py          window, header, shortcuts, popover, paned, closing
+    sidebar.py / session_item.py  session list, rows, activity indicator
+    terminal_view.py        terminal page with VTE, scrollbar and context menu
+    dialogs.py              confirm/close dialogs and errors
+    theme.py / icons.py     CSS loading and cached SVG icon loading
+  resources/
+    styles/theme.css       dark/purple theme
+    icons/*.svg            icons (plus, sidebar, terminal, trash, ...)
+tests/                       automated tests (pytest)
+assets/                     logo and agent brand images (swarm_logo.jpeg, codex.png, claude.webp, gemini.png, opencode.png)
+```
+
+## Running the tests
+
+```bash
+python3 -m pip install --user -r requirements-dev.txt   # if pytest is not installed
 python3 -m pytest
 ```
 
-Resultado da última execução neste ambiente:
+Last run result:
 
 ```
-91 passed, 1 skipped in 8.09s
+199 passed, 1 skipped in 11.6s
 ```
 
-O teste pulado é o de sintaxe dos arquivos do zsh, que só roda se `zsh` estiver
-instalado. Os testes cobrem:
+The skipped test is the zsh rcfile syntax test, which only runs if
+`zsh` is installed. The tests use only the standard library
+(plus, `pty`, `subprocess`, `signal`) plus the PyGObject/GLib
+bindings already needed to run TermSwarm.
 
-- `tests/test_settings.py` — padrões, limites, normalização e serialização;
-- `tests/test_storage.py` — caminhos XDG, JSON atômico, permissões `0600`,
-  arquivos ausentes/corrompidos/inválidos e falha de gravação sem exceção;
-- `tests/test_cwd_tracker.py` — parser de OSC 7 (percent-encoding, Unicode,
-  inválidos) e abreviação de `~`;
-- `tests/test_shell_integration.py` — detecção de shell, conteúdo dos arquivos
-  gerados, sintaxe do rcfile e testes reais com Bash em PTY (OSC 7, `PROMPT_COMMAND`
-  string/array, ambiente e `cd /tmp`);
-- `tests/test_process_manager.py` — parsing de `/proc` sintético, coleta por
-  árvore/sessão/tag, proteção por `starttime`, zumbis, e encerramentos reais:
-  sessão bem-comportada, sessão que ignora `SIGTERM` (forçada após a carência),
-  daemon `setsid` órfão com tag, processos sem relação ou com outra tag que não
-  podem ser tocados, e sessão inexistente;
-- `tests/test_session_manager.py` — registro dos sinais GObject do gerenciador.
+## Known limitations
 
-Os testes de processos usam subprocessos reais e um `GLib.MainLoop`; ao final não
-deixam processos `sleep` nem shells órfãos.
+- Sessions are not restored after closing or restarting; every run
+  starts with "Terminal 1".
+- No split panes, plugins, own editor, API keys, chat or automatic
+  renaming of terminals.
+- The number shortcuts select the 1st, 2nd or 3rd session in the
+  sidebar list; later sessions are reachable via the sidebar,
+  `Ctrl+Tab` and `Ctrl+Shift+Tab`.
+- Current directory tracking and process termination rely on
+  `/proc` on Linux.
+- Model detection for OpenCode is not implemented (see
+  [Creating sessions](#creating-sessions-of-codex-claude-code-gemini-cli-and-opencode)).
 
-## Medições de memória
+## Roadmap
 
-Medição real nesta máquina (Linux Mint 22.3, X11), com a janela padrão 1120×720,
-após abrir o app e criar sessões com `Ctrl+Shift+T`. “RSS” é a soma dos residentes
-reportados por `/proc/<pid>/status`; “PSS” é a soma de `Pss` em
-`smaps_rollup`, que divide bibliotecas compartilhadas entre processos e é a
-medida mais representativa. Os valores dos shells incluem o custo do Bash com o
-`.bashrc` real do usuário (nvm, cargo, `JAVA_HOME` etc.).
+**Already implemented** (see above for details): independent shell
+sessions, sidebar with collapse, New Tab menu with Codex, Claude
+Code, Gemini CLI and OpenCode, per-agent visual identity (real brand
+images), model detection for Codex/Claude/Gemini, quota bars with
+real per-provider data, activity indicators, process termination
+protocol, and persisted visual settings.
 
-| Sessões | App RSS | App PSS | Shells RSS | Shells PSS | Total RSS | Total PSS |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 69,8 MB | 28,0 MB | 9,8 MB | 6,5 MB | 79,6 MB | 34,5 MB |
-| 3 | 70,1 MB | 28,2 MB | 29,5 MB | 18,9 MB | 99,6 MB | 47,1 MB |
-| 6 | 70,7 MB | 28,8 MB | 59,0 MB | 37,2 MB | 129,8 MB | 66,0 MB |
-| 6 + histórico | 72,5 MB | 30,6 MB | 59,0 MB | 37,2 MB | 131,5 MB | 67,7 MB |
+**Planned / future work** (not yet implemented):
 
-“6 + histórico” é depois de rodar `seq 1 2000` em cada uma das seis sessões
-(12 mil linhas no total, dentro do scrollback padrão de 10 mil linhas por
-sessão). O processo da aplicação cresce pouco (≈ 2,7 MB de RSS e ≈ 2,6 MB de PSS
-ao passar de 1 para 6 sessões com histórico); o custo adicional vem
-principalmente de um processo Bash por sessão.
+- Split panes and a plugin system.
+- Session restore after crash/restart.
+- Pure Wayland support.
+- OpenCode model detection (e.g., reading its configuration; no
+  reliable CLI command exists today).
+- Quota for OpenCode (no external API currently).
 
-No fechamento dessa mesma execução de 6 sessões pela janela, o app terminou em
-**422 ms**, sem nenhum shell remanescente. São números de uma única medição, não
-um benchmark; consumo varia com o shell, o `.bashrc` e o conteúdo rolado.
+## Contributing and license
 
-## Limitações e escopo
-
-- Não restaura sessões após fechar ou reiniciar; toda execução começa com
-  “Terminal 1”.
-- Sem split panes, plugins, editor próprio, automação de agentes, API keys, chat
-  próprio ou renomeação automática de terminais.
-- Apenas os três primeiros terminais têm atalho direto (`Ctrl+1/2/3`), conforme
-  especificado; os demais são acessados pela barra lateral, `Ctrl+Tab` e
-  `Ctrl+Shift+Tab`.
-- O diretório atual em shells diferentes de Bash/Zsh depende do fallback de
-  polling de `/proc` (atraso de até ~1,5 s).
-- A integração de `cwd` e o encerramento dependem de `/proc` do Linux; o
-  TermSwarm é destinado a Linux.
+No license file is currently present in this repository.
+Issues and pull requests are welcome; please run the test suite
+(`python3 -m pytest`) before submitting.

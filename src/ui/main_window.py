@@ -27,7 +27,7 @@ from config.settings import (  # noqa: E402
 )
 from agents.runtime import AgentRuntime  # noqa: E402
 from config.storage import SettingsStorage  # noqa: E402
-from paths import ICONS_DIR  # noqa: E402
+from paths import APP_LOGO, ICONS_DIR  # noqa: E402
 from terminal.process_manager import ProcessManager  # noqa: E402
 from terminal.session_manager import SessionManager  # noqa: E402
 from terminal.shell_integration import (  # noqa: E402
@@ -35,7 +35,7 @@ from terminal.shell_integration import (  # noqa: E402
     detect_user_shell,
 )
 from ui.dialogs import confirm_close_session, show_error  # noqa: E402
-from ui.icons import icon_pixbuf  # noqa: E402
+from ui.icons import app_logo_pixbuf, icon_pixbuf  # noqa: E402
 from ui.sidebar import Sidebar  # noqa: E402
 from ui.terminal_view import TerminalPage  # noqa: E402
 
@@ -80,10 +80,7 @@ class MainWindow(Gtk.Window):
         self.agent_runtime = AgentRuntime(self.runtime_dir, home=self.home)
 
         self.set_wmclass("termswarm", "TermSwarm")
-        try:
-            self.set_icon_from_file(str(ICONS_DIR / "termswarm.svg"))
-        except Exception as exc:  # pragma: no cover - ícone opcional
-            log.debug("Ícone da janela não carregado: %s", exc)
+        self._load_window_icon()
         self.set_default_size(
             clamp(settings.window_width, MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION),
             clamp(settings.window_height, MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION),
@@ -101,6 +98,22 @@ class MainWindow(Gtk.Window):
         self.connect("window-state-event", self._on_window_state_event)
         self.connect("configure-event", self._on_configure_event)
 
+    # ------------------------------------------------------------ ícone
+    def _load_window_icon(self) -> None:
+        """Usa a logo oficial (``assets/swarm_logo.jpeg``).
+
+        O arquivo é o mesmo do ícone do pacote/.desktop; o SVG antigo
+        permanece como fallback caso a imagem não esteja disponível.
+        """
+        candidates = (APP_LOGO, ICONS_DIR / "termswarm.svg")
+        for candidate in candidates:
+            try:
+                if candidate.is_file():
+                    self.set_icon_from_file(str(candidate))
+                    return
+            except Exception as exc:  # pragma: no cover - ícone opcional
+                log.debug("Ícone da janela não carregado (%s): %s", candidate, exc)
+
     # ================================================================ layout
     def _build_headerbar(self) -> None:
         header = Gtk.HeaderBar()
@@ -111,7 +124,8 @@ class MainWindow(Gtk.Window):
         title_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         title_box.set_valign(Gtk.Align.CENTER)
         title_box.get_style_context().add_class("title-box")
-        icon = Gtk.Image.new_from_pixbuf(icon_pixbuf("termswarm", 18))
+        icon = Gtk.Image.new_from_pixbuf(app_logo_pixbuf(22))
+        icon.set_tooltip_text("TermSwarm")
         title = Gtk.Label(label="TermSwarm")
         title.get_style_context().add_class("app-title")
         title_box.pack_start(icon, False, False, 0)
@@ -292,9 +306,8 @@ class MainWindow(Gtk.Window):
         if session is None:
             self.sidebar.select(None)
             self.set_title("TermSwarm")
-            if not self._closing and not self.manager.sessions:
-                # Última sessão encerrada (naturalmente ou pela lixeira).
-                GLib.idle_add(self._close_if_empty)
+            # A janela permanece aberta após o fechamento da última sessão,
+            # permitindo ao usuário criar uma nova sessão.
             return
         page = self._pages.get(session.token)
         if page is not None:
