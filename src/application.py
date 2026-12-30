@@ -15,6 +15,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 from config.settings import Settings  # noqa: E402
 from config.storage import SettingsStorage  # noqa: E402
+from paths import APP_LOGO  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
 from ui.theme import install_css  # noqa: E402
 
@@ -44,6 +45,13 @@ class TermSwarmApplication(Gtk.Application):
         gtk_settings = Gtk.Settings.get_default()
         if gtk_settings is not None:
             gtk_settings.set_property("gtk-application-prefer-dark-theme", True)
+
+        # Ícone padrão de todas as janelas/diálogos (a mesma logo do .desktop).
+        try:
+            if APP_LOGO.is_file():
+                Gtk.Window.set_default_icon_from_file(str(APP_LOGO))
+        except Exception as exc:  # pragma: no cover - ícone opcional
+            log.debug("Ícone padrão não carregado: %s", exc)
 
         install_css()
         self.storage = SettingsStorage()

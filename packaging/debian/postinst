@@ -1,0 +1,16 @@
+#!/bin/sh
+# Pós-instalação do TermSwarm: integra o .desktop e o ícone ao menu.
+# Qualquer falha aqui não deve quebrar a instalação do pacote.
+
+set -e
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    # -f força a recriação; -t ignora timestamps; -q silencia.
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+fi
+
+exit 0
