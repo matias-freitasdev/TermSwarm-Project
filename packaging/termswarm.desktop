@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=TermSwarm
+GenericName=Terminal com múltiplas sessões
+Comment=Terminal gráfico com sessões independentes para CLIs e agentes de IA
+Exec=@EXEC@
+Icon=termswarm
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;console;agente;ia;sessões;abas;
+StartupNotify=true
+StartupWMClass=TermSwarm
+SingleMainWindow=true

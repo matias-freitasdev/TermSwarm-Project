@@ -1,0 +1,137 @@
+"""Preferências visuais do TermSwarm.
+
+As preferências cobrem apenas aparência (nada relacionado a processos ou
+sessões).  Todo valor é validado e limitado a uma faixa segura; qualquer
+conteúdo inválido no arquivo de configuração é ignorado em favor do padrão.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from typing import Any, Mapping
+
+MIN_SIDEBAR_WIDTH = 180
+MAX_SIDEBAR_WIDTH = 560
+MIN_FONT_SIZE = 6
+MAX_FONT_SIZE = 32
+MIN_SCROLLBACK_LINES = 100
+MAX_SCROLLBACK_LINES = 200_000
+MIN_WINDOW_WIDTH = 640
+MIN_WINDOW_HEIGHT = 400
+MAX_WINDOW_DIMENSION = 10_000
+MAX_FONT_FAMILY_LENGTH = 128
+
+DEFAULT_SIDEBAR_WIDTH = 264
+DEFAULT_FONT_FAMILY = "JetBrains Mono"
+DEFAULT_FONT_SIZE = 11
+DEFAULT_SCROLLBACK_LINES = 10_000
+DEFAULT_WINDOW_WIDTH = 1120
+DEFAULT_WINDOW_HEIGHT = 720
+
+
+def clamp(value: int, low: int, high: int) -> int:
+    """Limita ``value`` ao intervalo ``[low, high]``."""
+    return max(low, min(high, value))
+
+
+def _as_int(value: Any, default: int, low: int, high: int) -> int:
+    # ``bool`` é subclasse de ``int`` em Python; não deve virar número aqui.
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return clamp(value, low, high)
+    if isinstance(value, float) and value == value and abs(value) != float("inf"):
+        return clamp(int(value), low, high)
+    if isinstance(value, str):
+        try:
+            return clamp(int(value.strip()), low, high)
+        except (ValueError, TypeError):
+            return default
+    return default
+
+
+def _as_bool(value: Any, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    return default
+
+
+def _as_font_family(value: Any, default: str) -> str:
+    if not isinstance(value, str):
+        return default
+    cleaned = "".join(ch for ch in value.strip() if ch >= " " and ch != "\x7f")
+    cleaned = cleaned[:MAX_FONT_FAMILY_LENGTH].strip()
+    return cleaned or default
+
+
+@dataclass
+class Settings:
+    """Preferências persistidas entre execuções."""
+
+    sidebar_width: int = DEFAULT_SIDEBAR_WIDTH
+    font_family: str = DEFAULT_FONT_FAMILY
+    font_size: int = DEFAULT_FONT_SIZE
+    scrollback_lines: int = DEFAULT_SCROLLBACK_LINES
+    window_width: int = DEFAULT_WINDOW_WIDTH
+    window_height: int = DEFAULT_WINDOW_HEIGHT
+    window_maximized: bool = False
+
+    def normalized(self) -> "Settings":
+        """Retorna uma cópia com todos os valores dentro das faixas válidas."""
+        return Settings(
+            sidebar_width=clamp(int(self.sidebar_width), MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH),
+            font_family=_as_font_family(self.font_family, DEFAULT_FONT_FAMILY),
+            font_size=clamp(int(self.font_size), MIN_FONT_SIZE, MAX_FONT_SIZE),
+            scrollback_lines=clamp(
+                int(self.scrollback_lines), MIN_SCROLLBACK_LINES, MAX_SCROLLBACK_LINES
+            ),
+            window_width=clamp(
+                int(self.window_width), MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION
+            ),
+            window_height=clamp(
+                int(self.window_height), MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION
+            ),
+            window_maximized=bool(self.window_maximized),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        normalized = self.normalized()
+        return {field.name: getattr(normalized, field.name) for field in fields(Settings)}
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "Settings":
+        """Constrói preferências a partir de um dicionário tolerante a erros."""
+        defaults = cls()
+        if not isinstance(data, Mapping):
+            return defaults
+        return cls(
+            sidebar_width=_as_int(
+                data.get("sidebar_width"),
+                defaults.sidebar_width,
+                MIN_SIDEBAR_WIDTH,
+                MAX_SIDEBAR_WIDTH,
+            ),
+            font_family=_as_font_family(data.get("font_family"), defaults.font_family),
+            font_size=_as_int(
+                data.get("font_size"), defaults.font_size, MIN_FONT_SIZE, MAX_FONT_SIZE
+            ),
+            scrollback_lines=_as_int(
+                data.get("scrollback_lines"),
+                defaults.scrollback_lines,
+                MIN_SCROLLBACK_LINES,
+                MAX_SCROLLBACK_LINES,
+            ),
+            window_width=_as_int(
+                data.get("window_width"),
+                defaults.window_width,
+                MIN_WINDOW_WIDTH,
+                MAX_WINDOW_DIMENSION,
+            ),
+            window_height=_as_int(
+                data.get("window_height"),
+                defaults.window_height,
+                MIN_WINDOW_HEIGHT,
+                MAX_WINDOW_DIMENSION,
+            ),
+            window_maximized=_as_bool(data.get("window_maximized"), defaults.window_maximized),
+        )

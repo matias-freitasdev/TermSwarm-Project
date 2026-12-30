@@ -1,0 +1,551 @@
+/* ==========================================================================
+   TermSwarm — tema escuro com detalhes em roxo
+   Carregado com prioridade de aplicação (sobrepõe o tema do sistema apenas
+   dentro do TermSwarm).
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- Janela */
+window.termswarm-window {
+  background-color: #0f0f15;
+  color: #e6e3f0;
+}
+
+/* ------------------------------------------------------------- Header bar */
+headerbar {
+  background-image: none;
+  background-color: #14141a;
+  border: none;
+  box-shadow: none;
+  min-height: 38px;
+  padding: 0 6px;
+  color: #e9e6f4;
+}
+
+headerbar:backdrop {
+  background-color: #131318;
+}
+
+headerbar .title {
+  color: #c9c5da;
+  font-weight: 600;
+}
+
+headerbar button.titlebutton {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 4px;
+  margin: 5px 1px;
+  border-radius: 7px;
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  color: #bab6cc;
+  -gtk-icon-shadow: none;
+}
+
+headerbar button.titlebutton:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+headerbar button.titlebutton.close:hover {
+  background-color: #b8475a;
+  color: #ffffff;
+}
+
+.title-box {
+  padding: 0 4px;
+}
+
+.app-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1eff9;
+}
+
+button.header-menu-btn {
+  min-height: 24px;
+  min-width: 30px;
+  padding: 2px 9px;
+  margin: 5px 4px;
+  border-radius: 7px;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.055);
+  border: none;
+  box-shadow: none;
+  color: #d3cfe4;
+  font-size: 12px;
+  font-weight: 700;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button.header-menu-btn:hover {
+  background-color: rgba(139, 109, 255, 0.32);
+  color: #ffffff;
+}
+
+button.header-menu-btn:checked,
+button.header-menu-btn:active {
+  background-color: rgba(139, 109, 255, 0.42);
+  color: #ffffff;
+}
+
+/* --------------------------------------------------------------- Sidebar */
+.sidebar {
+  background-color: #18181f;
+  border-right: 1px solid #262633;
+}
+
+.sidebar-header {
+  padding: 12px 10px 8px 14px;
+  min-height: 36px;
+}
+
+.sidebar-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #efedf8;
+}
+
+button.new-session-btn {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: none;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button.new-session-btn:hover {
+  background-color: rgba(139, 109, 255, 0.42);
+}
+
+button.new-session-btn:active {
+  background-color: rgba(139, 109, 255, 0.58);
+}
+
+list.session-list {
+  background-color: transparent;
+  padding: 2px 0 8px 0;
+}
+
+list.session-list row.session-row {
+  background-color: transparent;
+  background-image: none;
+  padding: 0;
+  margin: 2px 8px;
+  border-radius: 9px;
+  border: none;
+  box-shadow: none;
+  min-height: 0;
+}
+
+.session-row-content {
+  padding: 8px 8px 8px 10px;
+}
+
+list.session-list row.session-row:hover {
+  background-color: rgba(255, 255, 255, 0.045);
+}
+
+list.session-list row.session-row:selected {
+  background-color: #372c5f;
+}
+
+list.session-list row.session-row:selected:hover {
+  background-color: #3e3269;
+}
+
+.session-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8e5f2;
+}
+
+.session-cwd {
+  font-size: 11px;
+  color: #928ea6;
+}
+
+row.session-row:selected .session-name {
+  color: #ffffff;
+}
+
+row.session-row:selected .session-cwd {
+  color: #c9bfe8;
+}
+
+button.delete-btn {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 3px;
+  border-radius: 6px;
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  opacity: 0.0;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+row.session-row:hover button.delete-btn {
+  opacity: 0.85;
+}
+
+row.session-row:selected button.delete-btn {
+  opacity: 0.55;
+}
+
+row.session-row:hover button.delete-btn:hover {
+  opacity: 1.0;
+  background-color: rgba(224, 108, 135, 0.20);
+}
+
+row.session-row button.delete-btn:active {
+  background-color: rgba(224, 108, 135, 0.36);
+}
+
+/* ------------------------------------------------------------ Scrollbars */
+scrollbar {
+  background-color: transparent;
+  border: none;
+  -GtkScrollbar-has-backward-stepper: false;
+  -GtkScrollbar-has-forward-stepper: false;
+}
+
+scrollbar trough {
+  background-color: transparent;
+  border: none;
+  min-width: 8px;
+  min-height: 8px;
+}
+
+scrollbar slider {
+  min-width: 6px;
+  min-height: 24px;
+  margin: 2px;
+  border-radius: 999px;
+  border: none;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.15);
+}
+
+scrollbar slider:hover {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+scrollbar slider:active {
+  background-color: rgba(185, 163, 255, 0.55);
+}
+
+scrollbar button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  -gtk-icon-source: none;
+}
+
+scrolledwindow undershoot.top,
+scrolledwindow undershoot.bottom,
+scrolledwindow undershoot.left,
+scrolledwindow undershoot.right {
+  background: none;
+  background-image: none;
+  box-shadow: none;
+  border: none;
+}
+
+/* -------------------------------------------------- Área do terminal / VTE */
+paned.main-paned {
+  background-color: #0f0f15;
+}
+
+paned.main-paned > separator {
+  min-width: 5px;
+  background-image: none;
+  background-color: #0f0f15;
+  border: none;
+}
+
+.terminal-area {
+  background-color: #0f0f15;
+}
+
+.terminal-page,
+vte-terminal {
+  background-color: #0f0f15;
+}
+
+vte-terminal {
+  padding: 10px 14px 10px 14px;
+}
+
+.terminal-scrollbar {
+  margin-right: 2px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  opacity: 0.75;
+}
+
+/* --------------------------------------------------------------- Popover */
+popover.background {
+  padding: 0;
+  background-color: #1c1c26;
+  background-image: none;
+  border: 1px solid #313143;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+popover.background:backdrop {
+  background-color: #1c1c26;
+}
+
+.popover-content {
+  padding: 14px 16px 14px 16px;
+}
+
+.popover-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #a9a4c0;
+}
+
+.popover-row label {
+  color: #e6e3f1;
+  font-size: 12.5px;
+}
+
+.popover-value {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+  min-width: 22px;
+}
+
+.popover-hint {
+  font-size: 10.5px;
+  color: #85819b;
+}
+
+button.step-btn {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: none;
+  box-shadow: none;
+  color: #e8e5f5;
+  font-size: 15px;
+  font-weight: 600;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button.step-btn:hover {
+  background-color: rgba(139, 109, 255, 0.40);
+  color: #ffffff;
+}
+
+button.step-btn:active {
+  background-color: rgba(139, 109, 255, 0.55);
+}
+
+spinbutton {
+  background-image: none;
+  background-color: #13131a;
+  border: 1px solid #313143;
+  border-radius: 7px;
+  min-height: 28px;
+  color: #f0eef8;
+  box-shadow: none;
+}
+
+spinbutton:focus {
+  border-color: #8b6dff;
+}
+
+spinbutton entry {
+  min-height: 26px;
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #f0eef8;
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+  caret-color: #c9b8ff;
+}
+
+spinbutton entry selection {
+  background-color: #4a3d7a;
+  color: #ffffff;
+}
+
+spinbutton button {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0 2px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background-image: none;
+  background-color: transparent;
+  box-shadow: none;
+  color: #b4b0c9;
+  -gtk-icon-shadow: none;
+}
+
+spinbutton button:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+/* ----------------------------------------------------------------- Menus */
+menu,
+.menu {
+  background-color: #1c1c26;
+  background-image: none;
+  border: 1px solid #313143;
+  border-radius: 9px;
+  padding: 5px;
+}
+
+menu menuitem {
+  min-height: 22px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: #e6e3f0;
+  text-shadow: none;
+}
+
+menu menuitem:hover {
+  background-color: #3a2f63;
+  color: #ffffff;
+}
+
+menu menuitem:disabled {
+  color: #6c697d;
+}
+
+menu menuitem:disabled:hover {
+  background-color: transparent;
+  color: #6c697d;
+}
+
+menu separator {
+  min-height: 1px;
+  margin: 4px 8px;
+  background-color: #2e2e3d;
+  background-image: none;
+}
+
+menu arrow {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------- Diálogos */
+window.confirm-dialog,
+window.confirm-dialog.background {
+  background-color: #1b1b24;
+  color: #e7e4f1;
+}
+
+window.confirm-dialog headerbar,
+headerbar.dialog-header {
+  background-color: #1b1b24;
+  background-image: none;
+  min-height: 40px;
+  border: none;
+  box-shadow: none;
+}
+
+.dialog-content {
+  background-color: #1b1b24;
+}
+
+.dialog-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #f4f2fb;
+}
+
+.dialog-cwd {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11px;
+  color: #a5a1ba;
+}
+
+.dialog-body {
+  font-size: 12.5px;
+  color: #bcb8ce;
+}
+
+.dialog-badge {
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 999px;
+  background-color: rgba(224, 108, 135, 0.15);
+  border: 1px solid rgba(224, 108, 135, 0.24);
+}
+
+button.dialog-btn {
+  min-height: 30px;
+  padding: 4px 16px;
+  border-radius: 8px;
+  background-image: none;
+  background-color: #262633;
+  border: 1px solid #343446;
+  box-shadow: none;
+  color: #ebe8f5;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button.dialog-btn:hover {
+  background-color: #2f2f40;
+  border-color: #45455c;
+  color: #ffffff;
+}
+
+button.dialog-btn:focus {
+  border-color: #8b6dff;
+}
+
+button.dialog-btn.destructive {
+  background-color: #b4475b;
+  border-color: #c2556a;
+  color: #ffffff;
+}
+
+button.dialog-btn.destructive:hover {
+  background-color: #c9556b;
+  border-color: #d4617a;
+  color: #ffffff;
+}
+
+button.dialog-btn.destructive:active {
+  background-color: #9c3a4d;
+}
+
+button.dialog-btn.destructive:focus {
+  border-color: #ffb3bf;
+}

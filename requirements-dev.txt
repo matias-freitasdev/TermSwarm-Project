@@ -1,0 +1,7 @@
+# Dependências apenas para rodar os testes automatizados.
+#   python3 -m pip install --user -r requirements-dev.txt
+#   python3 -m pytest
+#
+# Os testes também usam apenas a biblioteca padrão (pty, subprocess, signal)
+# além do PyGObject/GLib já necessário para executar o TermSwarm.
+pytest>=7.0

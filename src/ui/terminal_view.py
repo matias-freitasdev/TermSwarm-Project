@@ -1,0 +1,96 @@
+"""Página de terminal exibida na área principal (VTE + barra de rolagem + menu)."""
+
+from __future__ import annotations
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+
+class TerminalPage(Gtk.Overlay):
+    """Envolve o widget VTE de uma sessão sem recriá-lo ao alternar sessões."""
+
+    def __init__(self, session, actions) -> None:
+        super().__init__()
+        self.session = session
+        self.actions = actions
+        self.terminal = session.terminal
+        self.get_style_context().add_class("terminal-page")
+
+        self.add(self.terminal)
+
+        self.scrollbar = Gtk.Scrollbar(orientation=Gtk.Orientation.VERTICAL)
+        self.scrollbar.set_adjustment(self.terminal.get_vadjustment())
+        self.scrollbar.set_halign(Gtk.Align.END)
+        self.scrollbar.set_valign(Gtk.Align.FILL)
+        self.scrollbar.set_can_focus(False)
+        self.scrollbar.get_style_context().add_class("terminal-scrollbar")
+        self.add_overlay(self.scrollbar)
+        self.scrollbar.set_no_show_all(True)
+        self.scrollbar.hide()
+
+        adjustment = self.terminal.get_vadjustment()
+        adjustment.connect("changed", self._update_scrollbar)
+        self._update_scrollbar(adjustment)
+
+        self.terminal.connect("button-press-event", self._on_button_press)
+        self.terminal.connect("destroy", self._on_terminal_destroy)
+
+        self._build_menu()
+
+    # ------------------------------------------------------------ rolagem
+    def _update_scrollbar(self, adjustment) -> None:
+        needed = (adjustment.get_upper() - adjustment.get_lower()) > (
+            adjustment.get_page_size() + 0.5
+        )
+        if self.scrollbar.get_visible() != needed:
+            self.scrollbar.set_visible(needed)
+
+    # --------------------------------------------------------------- menu
+    def _build_menu(self) -> None:
+        self._menu = Gtk.Menu()
+        self._menu.get_style_context().add_class("terminal-menu")
+
+        self._copy_item = self._add_menu_item("Copiar", self.actions.copy_active)
+        self._add_menu_item("Colar", self.actions.paste_active)
+        self._menu.append(Gtk.SeparatorMenuItem())
+        self._add_menu_item("Selecionar tudo", self._select_all)
+        self._add_menu_item("Limpar terminal", self._clear_terminal)
+        self._menu.append(Gtk.SeparatorMenuItem())
+        self._add_menu_item("Novo terminal", self.actions.new_session)
+        self._add_menu_item(
+            f"Encerrar {self.session.name}",
+            lambda: self.actions.request_close_session(self.session),
+        )
+        self._menu.show_all()
+
+    def _add_menu_item(self, label: str, callback) -> Gtk.MenuItem:
+        item = Gtk.MenuItem(label=label)
+        item.connect("activate", lambda *_: callback())
+        self._menu.append(item)
+        return item
+
+    def _on_button_press(self, widget, event) -> bool:
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+            self.terminal.grab_focus()
+            self._copy_item.set_sensitive(self.terminal.get_has_selection())
+            self._menu.show_all()
+            self._menu.popup_at_pointer(event)
+            return True
+        return False
+
+    # ------------------------------------------------------------- ações
+    def _select_all(self) -> None:
+        self.terminal.select_all()
+
+    def _clear_terminal(self) -> None:
+        self.terminal.reset(True, True)
+
+    def focus_terminal(self) -> None:
+        self.terminal.grab_focus()
+
+    # ------------------------------------------------------------ limpeza
+    def _on_terminal_destroy(self, widget) -> None:
+        self.session.notify_view_destroyed()
