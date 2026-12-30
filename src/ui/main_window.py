@@ -429,6 +429,17 @@ class MainWindow(Gtk.Window):
         if confirmed and not self._closing:
             self.manager.close_session(session)
 
+    def request_close_session_immediate(self, session) -> None:
+        """Fecha a sessão imediatamente, sem mostrar confirmação.
+
+        Usado quando a preferência ``dont_show_close_confirmation`` está ativada.
+        """
+        if self._closing or session is None:
+            return
+        if session not in self.manager.sessions:
+            return
+        self.manager.close_session(session)
+
     # =========================================================== preferências
     def change_font_size(self, delta: int) -> None:
         new_size = clamp(self.settings.font_size + delta, MIN_FONT_SIZE, MAX_FONT_SIZE)

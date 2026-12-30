@@ -93,6 +93,7 @@ class Settings:
                 int(self.window_height), MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION
             ),
             window_maximized=bool(self.window_maximized),
+            dont_show_close_confirmation=self.dont_show_close_confirmation,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -135,6 +136,7 @@ class Settings:
                 MAX_WINDOW_DIMENSION,
             ),
             window_maximized=_as_bool(data.get("window_maximized"), defaults.window_maximized),
+            dont_show_close_confirmation=_as_bool(data.get("dont_show_close_confirmation"), defaults.dont_show_close_confirmation),
         )
 
 

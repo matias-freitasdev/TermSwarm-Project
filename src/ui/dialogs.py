@@ -26,43 +26,11 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
 
     # Verificar se a confirmação está desativada
     if get_setting("dont_show_close_confirmation", False):
-        # Excluir diretamente sem confirmação - emitir signal e fechar
+        # Excluir diretamente sem confirmação
         from ui.main_window import MainWindow
-        from ui.session_item import SessionItem
 
-        # Encontrar a sessão na lista e excluí-la
-        dialog = Gtk.Dialog(
-            title="Excluir sessão",
-            transient_for=parent,
-            modal=True,
-            destroy_with_parent=True,
-        )
-        dialog.set_default_size(300, -1)
-        dialog.set_resizable(False)
-        dialog.get_style_context().add_class("confirm-dialog")
-
-        header = Gtk.HeaderBar(show_close_button=True, title="Excluir sessão")
-        header.get_style_context().add_class("dialog-header")
-        dialog.set_titlebar(header)
-
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.set_border_width(12)
-        box.get_style_context().add_class("dialog-content")
-        dialog.get_content_area().pack_start(box, True, True, 0)
-
-        label = Gtk.Label(
-            label=(
-                "Tem certeza que deseja excluir a sessão "
-                f"{session.name}?"
-            ),
-            xalign=0.0,
-        )
-        label.get_style_context().add_class("dialog-title")
-        box.pack_start(label, True, True, 0)
-
-        dialog.connect("response", lambda d, r: (dialog.destroy(), None))
-        dialog.show_all()
-        dialog.run()
+        # Solicitar fechamento da sessão
+        parent.request_close_session_immediate(session)
         return True
 
     dialog = Gtk.Dialog(
@@ -74,6 +42,12 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     dialog.set_default_size(480, -1)
     dialog.set_resizable(False)
     dialog.get_style_context().add_class("confirm-dialog")
+
+    # Bloquear entrada de mouse na janela pai
+    parent.get_input_allocation().focus = None
+    window = dialog.get_window()
+    if window:
+        window.set_cursor(Gdk.Cursor(Gdk.CursorType.WAIT))
 
     header = Gtk.HeaderBar(show_close_button=True, title="Encerrar terminal")
     header.get_style_context().add_class("dialog-header")
