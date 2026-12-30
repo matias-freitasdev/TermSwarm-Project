@@ -130,9 +130,54 @@ button.new-session-btn:active {
   background-color: rgba(139, 109, 255, 0.58);
 }
 
+.sidebar-footer {
+  padding: 8px 10px 12px 10px;
+  border-top: 1px solid #262633;
+}
+
+button.new-tab-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+  color: #dcd7ee;
+  font-size: 12px;
+  font-weight: 600;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button.new-tab-btn:hover {
+  background-color: rgba(139, 109, 255, 0.32);
+  border-color: rgba(139, 109, 255, 0.45);
+  color: #ffffff;
+}
+
+button.new-tab-btn:checked,
+button.new-tab-btn:active {
+  background-color: rgba(139, 109, 255, 0.46);
+  color: #ffffff;
+}
+
 list.session-list {
   background-color: transparent;
   padding: 2px 0 8px 0;
+}
+
+.quota-row {
+  padding-top: 2px;
+}
+
+.quota-label {
+  font-size: 9.5px;
+  color: #9b96b0;
+}
+
+row.session-row:selected .quota-label {
+  color: #d9d1f2;
 }
 
 list.session-list row.session-row {
@@ -276,6 +321,15 @@ paned.main-paned > separator {
   background-image: none;
   background-color: #0f0f15;
   border: none;
+  transition: min-width 200ms ease;
+}
+
+paned.main-paned.sidebar-hidden > separator {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+  transition: min-width 200ms ease;
 }
 
 .terminal-area {

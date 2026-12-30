@@ -79,6 +79,7 @@ class TerminalSession(GObject.GObject):
         "activity": (GObject.SignalFlags.RUN_LAST, None, ()),
         "exited": (GObject.SignalFlags.RUN_LAST, None, (int,)),
         "spawn-failed": (GObject.SignalFlags.RUN_LAST, None, (str,)),
+        "model-changed": (GObject.SignalFlags.RUN_LAST, None, ()),
     }
 
     def __init__(
@@ -90,10 +91,19 @@ class TerminalSession(GObject.GObject):
         integration: ShellIntegration,
         process_manager: ProcessManager,
         settings: Settings,
+        *,
+        name: str | None = None,
+        agent_spec=None,
+        initial_command: str | None = None,
     ) -> None:
         super().__init__()
         self.number = int(number)
-        self.name = f"Terminal {self.number}"
+        self.agent_spec = agent_spec
+        self.agent_id = agent_spec.id if agent_spec is not None else None
+        self.agent_name = agent_spec.label if agent_spec is not None else None
+        self.model_id: str | None = None
+        self.model_display: str | None = None
+        self.name = name or f"Terminal {self.number}"
         self.token = token
         self.home = home
         self.shell_path = shell_path
@@ -108,6 +118,7 @@ class TerminalSession(GObject.GObject):
 
         self._spawn_pending = False
         self._spawn_done = False
+        self._pending_initial_command = initial_command
         self._terminate_when_spawned = False
         self._terminator = None
         self._terminate_callbacks: list = []
@@ -218,8 +229,40 @@ class TerminalSession(GObject.GObject):
         if self._terminate_when_spawned:
             self._start_termination()
             return
+        self._feed_initial_command()
         if not self._osc7_seen:
             self._schedule_cwd_poll(CWD_POLL_INITIAL_DELAY_MS)
+
+    def _feed_initial_command(self) -> None:
+        """Digita o comando do agente no shell real já iniciado.
+
+        O comando é enviado como entrada do terminal (como se digitado no
+        prompt), mantendo o shell interativo ativo depois que o agente sair.
+        """
+        command = self._pending_initial_command
+        self._pending_initial_command = None
+        if not command or self._disposed:
+            return
+        payload = (command + "\r").encode("utf-8")
+        try:
+            self.terminal.feed_child(payload)
+        except Exception:  # pragma: no cover - VTE/PTY indisponível
+            log.exception("Falha ao iniciar o comando da sessão %s", self.name)
+
+    def set_model(self, model_id: str | None, display: str | None = None) -> None:
+        """Atualiza o modelo identificado do agente e o nome exibido."""
+        model_id = model_id or None
+        display = display or None
+        if model_id == self.model_id and display == self.model_display:
+            return
+        self.model_id = model_id
+        self.model_display = display
+        if self.agent_spec is not None:
+            if self.model_display:
+                self.name = f"{self.agent_spec.label} — {self.model_display}"
+            else:
+                self.name = self.agent_spec.label
+        self.emit("model-changed")
 
     # ---------------------------------------------------------------- cwd
     def _on_cwd_uri_changed(self, terminal) -> None:

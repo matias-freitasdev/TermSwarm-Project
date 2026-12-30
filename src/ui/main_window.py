@@ -25,6 +25,7 @@ from config.settings import (  # noqa: E402
     Settings,
     clamp,
 )
+from agents.runtime import AgentRuntime  # noqa: E402
 from config.storage import SettingsStorage  # noqa: E402
 from paths import ICONS_DIR  # noqa: E402
 from terminal.process_manager import ProcessManager  # noqa: E402
@@ -75,6 +76,8 @@ class MainWindow(Gtk.Window):
         self._position_idle = 0
         self._syncing_settings = False
         self._pages: dict[str, TerminalPage] = {}
+        self._sidebar_collapsed = False
+        self.agent_runtime = AgentRuntime(self.runtime_dir, home=self.home)
 
         self.set_wmclass("termswarm", "TermSwarm")
         try:
@@ -114,6 +117,18 @@ class MainWindow(Gtk.Window):
         title_box.pack_start(icon, False, False, 0)
         title_box.pack_start(title, False, False, 0)
         header.set_custom_title(title_box)
+
+        self.sidebar_toggle_button = Gtk.Button()
+        self.sidebar_toggle_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.sidebar_toggle_button.set_valign(Gtk.Align.CENTER)
+        self.sidebar_toggle_button.get_style_context().add_class("header-menu-btn")
+        self.sidebar_toggle_button.set_image(
+            Gtk.Image.new_from_pixbuf(icon_pixbuf("sidebar", 16))
+        )
+        self.sidebar_toggle_button.set_tooltip_text("Ocultar barra lateral")
+        self.sidebar_toggle_button.get_accessible().set_name("Ocultar barra lateral")
+        self.sidebar_toggle_button.connect("clicked", lambda *_: self.toggle_sidebar())
+        header.pack_start(self.sidebar_toggle_button)
 
         self.appearance_button = Gtk.MenuButton()
         self.appearance_button.set_relief(Gtk.ReliefStyle.NONE)
@@ -204,6 +219,8 @@ class MainWindow(Gtk.Window):
             on_new_session=self.new_session,
             on_select_session=self._on_sidebar_select,
             on_delete_session=self.request_close_session,
+            on_new_agent=self.new_agent_session,
+            runtime=self.agent_runtime,
         )
         self.paned.pack1(self.sidebar, resize=True, shrink=False)
 
@@ -236,11 +253,13 @@ class MainWindow(Gtk.Window):
             home=self.home,
             integration=integration,
             process_manager=process_manager,
+            agent_runtime=self.agent_runtime,
         )
         self.manager.connect("session-added", self._on_session_added)
         self.manager.connect("session-removed", self._on_session_removed)
         self.manager.connect("active-changed", self._on_active_changed)
         self.manager.connect("spawn-failed", self._on_spawn_failed)
+        self.manager.connect("session-updated", self._on_session_updated)
 
     # ============================================================== início
     def start(self) -> None:
@@ -296,11 +315,64 @@ class MainWindow(Gtk.Window):
             f"O shell não pôde ser iniciado.\n\nDetalhe: {message}",
         )
 
+    def _on_session_updated(self, manager, session) -> None:
+        if session is self.manager.active:
+            self.set_title(f"{session.name} — TermSwarm")
+
     # ================================================================ ações
     def new_session(self) -> None:
         if self._closing or self.manager.shutting_down:
             return
         self.manager.create_session()
+
+    def new_agent_session(self, agent) -> None:
+        """Cria uma sessão independente com o CLI real do agente escolhido."""
+        if self._closing or self.manager.shutting_down:
+            return
+        if not self.agent_runtime.is_installed(agent):
+            show_error(
+                self,
+                f"{agent.menu_label} não está instalado",
+                f"O comando '{agent.command}' não foi encontrado no PATH.\n\n"
+                f"Instale o {agent.menu_label} ({agent.provider_label}) e tente "
+                "novamente. Nenhuma sessão foi criada.",
+            )
+            return
+        session = self.manager.create_session(agent=agent)
+        if session is None and not self._closing and not self.manager.shutting_down:
+            show_error(
+                self,
+                f"Não foi possível abrir {agent.menu_label}",
+                f"O comando '{agent.command}' não pôde ser iniciado. "
+                "Nenhuma sessão foi criada.",
+            )
+
+    # ====================================================== barra lateral
+    def toggle_sidebar(self) -> None:
+        self.set_sidebar_collapsed(not self._sidebar_collapsed)
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        """Recolhe/expande a barra lateral preservando a largura preferida."""
+        collapsed = bool(collapsed)
+        if collapsed == self._sidebar_collapsed or self._closing:
+            return
+        self._sidebar_collapsed = collapsed
+        style = self.paned.get_style_context()
+        if collapsed:
+            if self._position_idle:
+                GLib.source_remove(self._position_idle)
+                self._position_idle = 0
+            self.sidebar.hide()
+            self.paned.set_position(0)
+            style.add_class("sidebar-hidden")
+            tooltip = "Mostrar barra lateral"
+        else:
+            style.remove_class("sidebar-hidden")
+            self.sidebar.show_all()
+            tooltip = "Ocultar barra lateral"
+            GLib.idle_add(self._reapply_sidebar_position)
+        self.sidebar_toggle_button.set_tooltip_text(tooltip)
+        self.sidebar_toggle_button.get_accessible().set_name(tooltip)
 
     def _on_sidebar_select(self, session) -> None:
         if self._closing:
@@ -386,7 +458,7 @@ class MainWindow(Gtk.Window):
         # O Gtk.Paned também altera a posição sozinho quando a janela fica
         # pequena demais. Decidimos em idle, com a alocação já atualizada, se a
         # mudança foi um arraste do usuário ou apenas falta de espaço.
-        if self._closing or self._position_idle:
+        if self._closing or self._position_idle or self._sidebar_collapsed:
             return
         self._position_idle = GLib.idle_add(self._commit_paned_position)
 
@@ -405,7 +477,7 @@ class MainWindow(Gtk.Window):
 
     def _commit_paned_position(self) -> bool:
         self._position_idle = 0
-        if self._closing:
+        if self._closing or self._sidebar_collapsed:
             return False
         if self._squeezed_sidebar():
             return False
@@ -424,6 +496,10 @@ class MainWindow(Gtk.Window):
 
     def _reapply_sidebar_position(self) -> bool:
         if self._closing:
+            return False
+        if self._sidebar_collapsed:
+            if self.paned.get_position() != 0:
+                self.paned.set_position(0)
             return False
         desired = clamp(self.settings.sidebar_width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
         if abs(self.paned.get_position() - desired) > 1:
@@ -545,6 +621,7 @@ class MainWindow(Gtk.Window):
             self._position_idle = 0
         self._save_window_state()
         self.storage.save(self.settings)
+        self.agent_runtime.shutdown()
         self.hide()
         self.manager.shutdown(self._finish_shutdown)
 
