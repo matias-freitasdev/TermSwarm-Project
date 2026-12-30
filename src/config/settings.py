@@ -148,6 +148,7 @@ class Settings:
 def get_setting(name: str, default: Any = None) -> Any:
     """Obter uma preferência específica pelo nome."""
     try:
+        from src.config.storage import SettingsStorage
         settings = SettingsStorage().load()
         value = getattr(settings, name, default)
         return value

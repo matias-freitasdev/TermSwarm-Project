@@ -20,21 +20,30 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     Retorna ``True`` somente se o usuário confirmar explicitamente.  O botão
     padrão é "Cancelar"; Escape e o fechamento da janela também cancelam.
 
-    Se a preferência ``dont_show_close_confirmation`` estiver ativada,
-    a sessão é excluída diretamente sem mostrar o diálogo.
+    O diálogo respeita duas preferências:
+    - ``confirm_terminal_deletion``: se ``False``, encerra diretamente sem diálogo.
+    - ``dont_show_close_confirmation``: se ``True`, encerra diretamente sem diálogo
+      (usuário escolheu "Não mostrar novamente").
+
+    A opção "Não mostrar novamente" no diálogo só desativa a confirmação quando o
+    usuário a marcar E confirmar o encerramento. Cancelar não altera a preferência.
     """
 
-    # Verificar se a confirmação está desativada
-    if get_setting("dont_show_close_confirmation", False):
-        # Excluir diretamente sem confirmação
+    # Verificar confirm_terminal_deletion primeiro: se False, encerra diretamente
+    if not get_setting("confirm_terminal_deletion", True):
         from ui.main_window import MainWindow
-
-        # Solicitar fechamento da sessão imediatamente
         MainWindow.request_close_session_immediate(parent, session)
         return True
 
+    # Verificar dont_show_close_confirmation: se True, encerra diretamente
+    if get_setting("dont_show_close_confirmation", False):
+        from ui.main_window import MainWindow
+        MainWindow.request_close_session_immediate(parent, session)
+        return True
+
+    # Mostrar diálogo de confirmação
     dialog = Gtk.Dialog(
-        title="Encerrar terminal",
+        title="Encerrar terminal?",
         transient_for=parent,
         modal=True,
         destroy_with_parent=True,
@@ -48,66 +57,57 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     box.get_style_context().add_class("dialog-content")
     dialog.get_content_area().pack_start(box, True, True, 0)
 
-    # Cabeçalho: ícone de lixeira + "Encerrar Terminal N? + diretório.
-    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-
-    badge = Gtk.Box()
-    badge.get_style_context().add_class("dialog-badge")
-    badge.set_valign(Gtk.Align.START)
-    badge_icon = Gtk.Image.new_from_pixbuf(icon_pixbuf("trash-danger", 24))
-    badge_icon.set_halign(Gtk.Align.CENTER)
-    badge_icon.set_valign(Gtk.Align.CENTER)
-    badge.pack_start(badge_icon, True, True, 0)
-    top.pack_start(badge, False, False, 0)
-
-    titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-    titles.set_hexpand(True)
-    title_label = Gtk.Label(label=f"Encerrar {session.name}?", xalign=0.0)
+    # Título e mensagem
+    title_label = Gtk.Label(label="Encerrar terminal?", xalign=0.0)
     title_label.get_style_context().add_class("dialog-title")
-    title_label.set_line_wrap(True)
-    title_label.set_max_width_chars(38)
-    cwd_label = Gtk.Label(
-        label=format_cwd(session.cwd, session.home), xalign=0.0
-    )
-    cwd_label.get_style_context().add_class("dialog-cwd")
-    cwd_label.set_ellipsize(Pango.EllipsizeMode.END)
-    cwd_label.set_max_width_chars(40)
-    cwd_label.set_tooltip_text(session.cwd)
-    titles.pack_start(title_label, False, False, 0)
-    titles.pack_start(cwd_label, False, False, 0)
-    top.pack_start(titles, True, True, 0)
-    box.pack_start(top, False, False, 0)
+    title_label.set_markup("<b>Encerrar terminal?</b>")
+    box.pack_start(title_label, False, False, 8)
 
-    # Checkbutton: Não mostrar novamente
-    show_again = Gtk.CheckButton(label="Não mostrar novamente")
-    show_again.get_style_context().add_class("dialog-check")
-    # Load current setting
-    current_setting = get_setting("dont_show_close_confirmation", False)
-    show_again.set_active(current_setting)
-    box.pack_start(show_again, False, False, 12)
-
-    body = Gtk.Label(
+    # Mensagem explicativa
+    msg = Gtk.Label(
         label=(
-            "Os processos em execução neste terminal serão interrompidos. "
+            f"Os processos em execução no terminal {session.name} serão interrompidos. "
             "Os demais terminais continuarão ativos."
         ),
         xalign=0.0,
     )
-    body.get_style_context().add_class("dialog-body")
-    body.set_line_wrap(True)
-    body.set_max_width_chars(48)
-    box.pack_start(body, False, False, 0)
+    msg.get_style_context().add_class("dialog-body")
+    msg.set_line_wrap(True)
+    msg.set_max_width_chars(50)
+    box.pack_start(msg, False, False, 6)
 
+    # Identificação do CWD quando disponível
+    if session.cwd and session.home:
+        cwd_label = Gtk.Label(
+            label=f"Diretório: {format_cwd(session.cwd, session.home)}",
+            xalign=0.0,
+        )
+        cwd_label.get_style_context().add_class("dialog-cwd")
+        cwd_label.set_ellipsize(Pango.EllipsizeMode.END)
+        cwd_label.set_max_width_chars(45)
+        box.pack_start(cwd_label, False, False, 6)
+
+    # Checkbutton: Não mostrar novamente
+    # Rastreia o estado, mas a preferência só é salva ao confirmar
+    show_again = Gtk.CheckButton(label="Não mostrar novamente")
+    show_again.get_style_context().add_class("dialog-check")
+    
+    # Load current setting - check if already disabled
+    current_dont_show = get_setting("dont_show_close_confirmation", False)
+    show_again.set_active(current_dont_show)
+    box.pack_start(show_again, False, False, 10)
+
+    # Botões
     buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     buttons.set_halign(Gtk.Align.END)
-    buttons.set_margin_top(6)
+    buttons.set_margin_top(8)
 
     cancel_button = Gtk.Button(label="Cancelar")
     cancel_button.get_style_context().add_class("dialog-btn")
     cancel_button.set_can_default(True)
     cancel_button.connect("clicked", lambda *_: dialog.response(Gtk.ResponseType.CANCEL))
 
-    delete_button = Gtk.Button(label="Excluir")
+    delete_button = Gtk.Button(label="Encerrar terminal")
     delete_button.get_style_context().add_class("dialog-btn destructive")
     delete_button.connect("clicked", lambda *_: dialog.response(Gtk.ResponseType.APPLY))
 
@@ -115,13 +115,26 @@ def confirm_close_session(parent: Gtk.Window, session) -> bool:
     buttons.pack_start(delete_button, False, False, 0)
     box.pack_start(buttons, False, False, 0)
 
-    # Handle the checkbutton state
+    # Variável para rastrear se o usuário marcou o checkbox
+    _marked_dont_show = [False]  # usando lista para ser mutável no closure
+
     def on_toggle_active(_widget, *args):
-        set_setting("dont_show_close_confirmation", show_again.get_active())
+        _marked_dont_show[0] = show_again.get_active()
 
     show_again.connect("toggled", on_toggle_active)
 
-    dialog.connect("key-press-event", on_key_press)
+    def on_response(_widget, response):
+        """Handle dialog response - only save preference on CONFIRM and check marked."""
+        if response == Gtk.ResponseType.APPLY:
+            # Usuário confirmou o encerramento
+            if _marked_dont_show[0]:
+                # Somente salvar a preferência se o usuário marcou E confirmou
+                set_setting("dont_show_close_confirmation", True)
+            # Se não marcou, manter a preferência atual (pode ser False ou True de antes)
+        # Se cancelar (CANCELAR ou fechar), NÃO alterar a preferência
+        dialog.destroy()
+
+    dialog.connect("response", on_response)
 
     dialog.show_all()
     cancel_button.grab_default()

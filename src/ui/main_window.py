@@ -145,6 +145,18 @@ class MainWindow(Gtk.Window):
         self.sidebar_toggle_button.connect("clicked", lambda *_: self.toggle_sidebar())
         header.pack_start(self.sidebar_toggle_button)
 
+        # Botão de configurações ao lado do toggle da sidebar
+        self.config_button = Gtk.Button()
+        self.config_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.config_button.set_valign(Gtk.Align.CENTER)
+        self.config_button.get_style_context().add_class("header-menu-btn")
+        self.config_button.set_image(
+            Gtk.Image.new_from_pixbuf(icon_pixbuf("preferences", 16))
+        )
+        self.config_button.set_tooltip_text("Configurações")
+        self.config_button.connect("clicked", lambda *_: self._on_config_clicked())
+        header.pack_start(self.config_button)
+
         self.appearance_button = Gtk.MenuButton()
         self.appearance_button.set_relief(Gtk.ReliefStyle.NONE)
         self.appearance_button.get_style_context().add_class("header-menu-btn")
@@ -364,6 +376,11 @@ class MainWindow(Gtk.Window):
     # ====================================================== barra lateral
     def toggle_sidebar(self) -> None:
         self.set_sidebar_collapsed(not self._sidebar_collapsed)
+
+    def _on_config_clicked(self) -> None:
+        """Abre a tela de configurações."""
+        from ui.preferences import show_preferences
+        show_preferences(self)
 
     def set_sidebar_collapsed(self, collapsed: bool) -> None:
         """Recolhe/expande a barra lateral preservando a largura preferida."""
