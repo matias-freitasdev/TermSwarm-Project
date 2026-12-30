@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import ui.session_item as session_item_module  # noqa: E402
 from agents.specs import AGENTS  # noqa: E402
 from paths import ICONS_DIR  # noqa: E402
-from ui.session_item import SessionItem, session_icon_name  # noqa: E402
+from ui.session_item import SessionItem, session_icon_pixbuf  # noqa: E402
 
 
 class _FakeSession:
@@ -30,25 +30,7 @@ class _FakeSession:
         pass
 
 
-def test_terminal_sessions_kept_terminal_icon():
-    assert session_icon_name(_FakeSession()) == "terminal"
-    assert session_icon_name(_FakeSession(), selected=True) == "terminal-active"
-
-
-def test_agent_sessions_use_agent_icon():
-    for spec in AGENTS:
-        session = _FakeSession(agent_spec=spec)
-        assert session_icon_name(session) == spec.icon
-        assert session_icon_name(session, selected=True) == f"{spec.icon}-active"
-
-
-def test_agent_icon_svgs_exist():
-    for spec in AGENTS:
-        assert (ICONS_DIR / f"{spec.icon}.svg").is_file(), spec.icon
-        assert (ICONS_DIR / f"{spec.icon}-active.svg").is_file(), spec.icon
-
-
-def test_session_item_uses_agent_icon(monkeypatch):
+def test_terminal_sessions_kept_terminal_icon(monkeypatch):
     calls = []
 
     real = session_item_module.icon_pixbuf
@@ -58,6 +40,49 @@ def test_session_item_uses_agent_icon(monkeypatch):
         return real(name, size)
 
     monkeypatch.setattr(session_item_module, "icon_pixbuf", spy)
+    assert session_icon_pixbuf(_FakeSession()) is not None
+    assert calls == ["terminal"]
+    assert session_icon_pixbuf(_FakeSession(), selected=True) is not None
+    assert calls[-1] == "terminal-active"
+
+
+def test_agent_sessions_use_real_asset_image(monkeypatch):
+    calls = []
+
+    real = session_item_module.agent_image_pixbuf
+
+    def spy(agent_id, size=None):
+        calls.append(agent_id)
+        return real(agent_id, size)
+
+    monkeypatch.setattr(session_item_module, "agent_image_pixbuf", spy)
+    for spec in AGENTS:
+        session = _FakeSession(agent_spec=spec)
+        pixbuf = session_icon_pixbuf(session)
+        assert pixbuf is not None
+        assert calls[-1] == spec.icon
+        assert calls.count(spec.icon) >= 1
+
+
+def test_agent_icon_files_exist():
+    import ui.icons as icons
+
+    for spec in AGENTS:
+        assert (icons.ASSETS_DIR / icons.AGENT_IMAGE_FILES[spec.icon]).is_file(), (
+            spec.icon
+        )
+
+
+def test_session_item_uses_agent_image(monkeypatch):
+    calls = []
+
+    real = session_item_module.agent_image_pixbuf
+
+    def spy(agent_id, size=None):
+        calls.append(agent_id)
+        return real(agent_id, size)
+
+    monkeypatch.setattr(session_item_module, "agent_image_pixbuf", spy)
 
     item = SessionItem(
         _FakeSession("Codex", agent_spec=AGENTS[0]),
@@ -66,9 +91,7 @@ def test_session_item_uses_agent_icon(monkeypatch):
     )
     assert calls[0] == "codex"
     item.set_selected(True)
-    assert calls[-1] == "codex-active"
-    item.set_selected(False)
-    assert calls[-1] == "codex"
+    # A seleção não muda o ícone dos agentos (não há variante -active).
 
 
 def test_session_item_terminal_keeps_terminal_icon(monkeypatch):

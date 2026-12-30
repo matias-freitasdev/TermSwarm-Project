@@ -14,7 +14,7 @@ from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from agents.quota import QuotaSnapshot, present_quota  # noqa: E402
 from terminal.cwd_tracker import format_cwd  # noqa: E402
-from ui.icons import icon_pixbuf  # noqa: E402
+from ui.icons import agent_image_pixbuf, icon_pixbuf  # noqa: E402
 
 # Quanto tempo o indicador de atividade permanece aceso após a última saída.
 ACTIVITY_HOLD_MS = 1100
@@ -42,16 +42,21 @@ def _rounded_rect(cr, x: float, y: float, width: float, height: float, radius: f
     cr.close_path()
 
 
-def session_icon_name(session, selected: bool = False) -> str:
-    """Nome do ícone da sessão.
+def session_icon_pixbuf(session, selected: bool = False):
+    """Pixbuf do ícone da sessão.
 
-    Sessões de agente usam o ícone do agente (``spec.icon``); sessões
-    normais mantêm o ícone de terminal.
+    Sessões de agente usam a imagem real do agente (arquivo de ``assets/``);
+    sessões normais mantêm o ícone de terminal.
     """
     agent_spec = getattr(session, "agent_spec", None)
     if agent_spec is not None and getattr(agent_spec, "icon", None):
-        return f"{agent_spec.icon}-active" if selected else agent_spec.icon
-    return "terminal-active" if selected else "terminal"
+        pixbuf = agent_image_pixbuf(agent_spec.icon, 20)
+        if pixbuf is not None:
+            return pixbuf
+        # Fallback: ícone SVG correspondente, caso a imagem real não
+        # esteja disponível (por exemplo, sem suporte a webp no GdkPixbuf).
+        return icon_pixbuf(agent_spec.icon, 20)
+    return icon_pixbuf("terminal-active" if selected else "terminal", 20)
 
 
 class QuotaBar(Gtk.DrawingArea):
@@ -178,7 +183,7 @@ class SessionItem(Gtk.ListBoxRow):
         outer.get_style_context().add_class("session-row-content")
 
         self.icon = Gtk.Image.new_from_pixbuf(
-            icon_pixbuf(session_icon_name(session), 20)
+            session_icon_pixbuf(session)
         )
         self.icon.set_valign(Gtk.Align.CENTER)
         outer.pack_start(self.icon, False, False, 0)
@@ -326,7 +331,7 @@ class SessionItem(Gtk.ListBoxRow):
             return
         self._selected = selected
         self.icon.set_from_pixbuf(
-            icon_pixbuf(session_icon_name(self.session, selected=selected), 20)
+            session_icon_pixbuf(self.session, selected=selected)
         )
 
     # ------------------------------------------------------------ limpeza
