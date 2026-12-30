@@ -129,7 +129,10 @@ class Sidebar(Gtk.Box):
 
     @staticmethod
     def _agent_label(agent, *, installed: bool) -> str:
-        label = f"{agent.menu_label} ({agent.provider_label})"
+        if agent.provider_label:
+            label = f"{agent.menu_label} ({agent.provider_label})"
+        else:
+            label = agent.menu_label
         if not installed:
             label += " — não instalado"
         return label

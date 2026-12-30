@@ -16,6 +16,8 @@ class AgentSpec:
     provider: str
     provider_label: str
     command: str
+    # Nome do SVG de ícone local em ``src/resources/icons`` (sem extensão).
+    icon: str = ""
 
     def find_executable(self, path: str | None = None) -> str | None:
         """Retorna o caminho do executável no ``PATH`` ou ``None``."""
@@ -34,6 +36,7 @@ AGENTS: tuple[AgentSpec, ...] = (
         provider="codex",
         provider_label="OpenAI",
         command="codex",
+        icon="codex",
     ),
     AgentSpec(
         id="claude",
@@ -42,6 +45,7 @@ AGENTS: tuple[AgentSpec, ...] = (
         provider="claude",
         provider_label="Anthropic",
         command="claude",
+        icon="claude",
     ),
     AgentSpec(
         id="gemini",
@@ -50,6 +54,16 @@ AGENTS: tuple[AgentSpec, ...] = (
         provider="gemini",
         provider_label="Google",
         command="gemini",
+        icon="gemini",
+    ),
+    AgentSpec(
+        id="opencode",
+        label="OpenCode",
+        menu_label="OpenCode",
+        provider="opencode",
+        provider_label="",
+        command="opencode",
+        icon="opencode",
     ),
 )
 
@@ -61,5 +75,6 @@ def provider_title(provider: str) -> str:
         "codex": "Codex (OpenAI)",
         "claude": "Claude Code (Anthropic)",
         "gemini": "Gemini (Google)",
+        "opencode": "OpenCode",
     }
     return titles.get(provider, provider)

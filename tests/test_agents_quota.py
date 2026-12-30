@@ -35,13 +35,21 @@ from agents.specs import AGENTS, AGENTS_BY_ID, provider_title
 
 # ------------------------------------------------------------------ catálogo
 def test_agents_catalog_has_exact_menu_order_and_providers():
-    assert [agent.label for agent in AGENTS] == ["Codex", "Claude Code", "Gemini"]
+    assert [agent.label for agent in AGENTS] == [
+        "Codex",
+        "Claude Code",
+        "Gemini",
+        "OpenCode",
+    ]
     assert [(a.id, a.provider_label, a.command) for a in AGENTS] == [
         ("codex", "OpenAI", "codex"),
         ("claude", "Anthropic", "claude"),
         ("gemini", "Google", "gemini"),
+        ("opencode", "", "opencode"),
     ]
     assert AGENTS_BY_ID["gemini"].menu_label == "Gemini CLI"
+    assert AGENTS_BY_ID["opencode"].menu_label == "OpenCode"
+    assert AGENTS_BY_ID["opencode"].icon == "opencode"
 
 
 def test_provider_title_is_explicit_per_provider():

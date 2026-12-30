@@ -115,6 +115,21 @@ def _manager(tmp_path, monkeypatch, runtime):
     return manager
 
 
+def test_manager_creates_opencode_session_without_model_detection(tmp_path, monkeypatch):
+    runtime = FakeRuntime(installed={"opencode"})
+    manager = _manager(tmp_path, monkeypatch, runtime)
+
+    session = manager.create_session(agent=AGENTS_BY_ID["opencode"])
+    assert session is not None
+    assert session.name == "OpenCode"
+    assert session.agent_spec is AGENTS_BY_ID["opencode"]
+    # OpenCode não tem integração de modelo no TermSwarm: apenas o nome.
+    assert session.model_id is None
+    assert session.model_display is None
+    assert session.initial_command == "opencode"
+    assert runtime.prepared_calls == [("opencode", session.token, str(tmp_path))]
+
+
 def test_manager_never_creates_session_for_missing_agent(tmp_path, monkeypatch):
     runtime = FakeRuntime(installed=set())
     manager = _manager(tmp_path, monkeypatch, runtime)

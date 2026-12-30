@@ -319,6 +319,18 @@ def test_codex_expired_window_is_pruned_and_refreshed(tmp_path):
     runtime.shutdown()
 
 
+# ------------------------------------------------------------------ OpenCode
+def test_opencode_quota_is_unavailable_without_source(tmp_path):
+    clock = Clock()
+    fetch = FakeFetch([])
+    runtime = _make_runtime(tmp_path, clock, fetch)
+    snapshot = runtime.current_snapshot("opencode")
+    assert snapshot.status == "unavailable"
+    assert snapshot.windows == ()
+    assert "OpenCode" in snapshot.message
+    assert not snapshot.is_ok
+
+
 # ------------------------------------------------------------------ Gemini
 def test_gemini_quota_is_explicitly_unavailable_and_model_comes_from_session(tmp_path):
     clock = Clock()

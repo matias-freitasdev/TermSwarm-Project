@@ -42,6 +42,18 @@ def _rounded_rect(cr, x: float, y: float, width: float, height: float, radius: f
     cr.close_path()
 
 
+def session_icon_name(session, selected: bool = False) -> str:
+    """Nome do ícone da sessão.
+
+    Sessões de agente usam o ícone do agente (``spec.icon``); sessões
+    normais mantêm o ícone de terminal.
+    """
+    agent_spec = getattr(session, "agent_spec", None)
+    if agent_spec is not None and getattr(agent_spec, "icon", None):
+        return f"{agent_spec.icon}-active" if selected else agent_spec.icon
+    return "terminal-active" if selected else "terminal"
+
+
 class QuotaBar(Gtk.DrawingArea):
     """Barra discreta de uso da quota (verde/amarelo/laranja/vermelho/cinza)."""
 
@@ -165,7 +177,9 @@ class SessionItem(Gtk.ListBoxRow):
         outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         outer.get_style_context().add_class("session-row-content")
 
-        self.icon = Gtk.Image.new_from_pixbuf(icon_pixbuf("terminal", 20))
+        self.icon = Gtk.Image.new_from_pixbuf(
+            icon_pixbuf(session_icon_name(session), 20)
+        )
         self.icon.set_valign(Gtk.Align.CENTER)
         outer.pack_start(self.icon, False, False, 0)
 
@@ -312,7 +326,7 @@ class SessionItem(Gtk.ListBoxRow):
             return
         self._selected = selected
         self.icon.set_from_pixbuf(
-            icon_pixbuf("terminal-active" if selected else "terminal", 20)
+            icon_pixbuf(session_icon_name(self.session, selected=selected), 20)
         )
 
     # ------------------------------------------------------------ limpeza

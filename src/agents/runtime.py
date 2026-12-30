@@ -38,6 +38,8 @@ from agents.quota import (  # noqa: E402
     GEMINI_QUOTA_MESSAGE,
     GEMINI_REFRESH_HINT,
     GEMINI_SOURCE,
+    OPENCODE_QUOTA_MESSAGE,
+    OPENCODE_SOURCE,
     ClaudeStatus,
     QuotaSnapshot,
     parse_claude_status_payload,
@@ -193,6 +195,8 @@ class AgentRuntime(GObject.GObject):
             return QuotaSnapshot.loading(
                 "codex", CODEX_LOADING_MESSAGE, source=CODEX_SOURCE
             )
+        if provider == "opencode":
+            return QuotaSnapshot.unavailable("opencode", OPENCODE_QUOTA_MESSAGE)
         return QuotaSnapshot.unavailable(provider, "Quota da conta indisponível.")
 
     def quota_refresh_hint(self, provider: str) -> str:
@@ -300,6 +304,13 @@ class AgentRuntime(GObject.GObject):
                 self._set_snapshot(
                     QuotaSnapshot.unavailable(
                         "gemini", GEMINI_QUOTA_MESSAGE, source=GEMINI_SOURCE
+                    ),
+                    emit=False,
+                )
+            elif provider == "opencode":
+                self._set_snapshot(
+                    QuotaSnapshot.unavailable(
+                        "opencode", OPENCODE_QUOTA_MESSAGE, source=OPENCODE_SOURCE
                     ),
                     emit=False,
                 )

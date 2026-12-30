@@ -48,6 +48,12 @@ GEMINI_QUOTA_MESSAGE = (
 )
 GEMINI_REFRESH_HINT = "Sem fonte oficial externa de quota; consulte /stats no Gemini CLI."
 
+OPENCODE_QUOTA_MESSAGE = (
+    "Quota da conta indisponível: o OpenCode não expõe quota para "
+    "ferramentas externas."
+)
+OPENCODE_SOURCE = ""
+
 
 @dataclass(frozen=True)
 class QuotaWindow:
