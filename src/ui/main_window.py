@@ -28,6 +28,7 @@ from config.settings import (  # noqa: E402
 from agents.runtime import AgentRuntime  # noqa: E402
 from config.storage import SettingsStorage  # noqa: E402
 from paths import APP_LOGO, ICONS_DIR  # noqa: E402
+from terminal.panel_manager import PanelManager  # noqa: E402
 from terminal.process_manager import ProcessManager  # noqa: E402
 from terminal.session_manager import SessionManager  # noqa: E402
 from terminal.shell_integration import (  # noqa: E402
@@ -36,7 +37,10 @@ from terminal.shell_integration import (  # noqa: E402
 )
 from ui.dialogs import confirm_close_session, show_error  # noqa: E402
 from ui.icons import app_logo_pixbuf, icon_pixbuf  # noqa: E402
+from ui.pane_tree import HORIZONTAL as PANE_HORIZONTAL  # noqa: E402
+from ui.pane_tree import VERTICAL as PANE_VERTICAL  # noqa: E402
 from ui.sidebar import Sidebar  # noqa: E402
+from ui.split_view import SplitView  # noqa: E402
 from ui.terminal_view import TerminalPage  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -77,6 +81,16 @@ class MainWindow(Gtk.Window):
         self._position_idle = 0
         self._syncing_settings = False
         self._pages: dict[str, TerminalPage] = {}
+        # Painéis split auxiliares (não incluem a sessão principal):
+        # token -> TerminalPage.
+        self._panels: dict[str, TerminalPage] = {}
+        self._active_panel_token: str | None = None
+        self._split_mode = False
+        # Um SplitView (árvore recursiva de Gtk.Paned) por sessão principal
+        # que possui painéis divididos.
+        self._workspaces: dict[str, SplitView] = {}
+        self.panel_manager: PanelManager | None = None
+        self._shutdown_finished = False
         self._sidebar_collapsed = False
         self.agent_runtime = AgentRuntime(self.runtime_dir, home=self.home)
 
@@ -251,14 +265,26 @@ class MainWindow(Gtk.Window):
         )
         self.paned.pack1(self.sidebar, resize=True, shrink=False)
 
+        self.terminal_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.terminal_area.get_style_context().add_class("terminal-area")
+
+        # Visão padrão: uma página por sessão (comportamento original).
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.stack.set_hexpand(True)
         self.stack.set_vexpand(True)
-
-        self.terminal_area = Gtk.Box()
-        self.terminal_area.get_style_context().add_class("terminal-area")
         self.terminal_area.pack_start(self.stack, True, True, 0)
+
+        # Camada de Split Terminal (Etapa 1): abriga um SplitView por sessão
+        # com painéis divididos.  Permanece oculta no uso de painel único,
+        # preservando integralmente o Gtk.Stack original.
+        self.split_stack = Gtk.Stack()
+        self.split_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.split_stack.set_hexpand(True)
+        self.split_stack.set_vexpand(True)
+        self.split_stack.hide()
+        self.terminal_area.pack_start(self.split_stack, True, True, 0)
+
         self.paned.pack2(self.terminal_area, resize=True, shrink=False)
 
         self.paned.set_position(
@@ -288,6 +314,19 @@ class MainWindow(Gtk.Window):
         self.manager.connect("spawn-failed", self._on_spawn_failed)
         self.manager.connect("session-updated", self._on_session_updated)
 
+        # Painéis split: terminais independentes vinculados a uma sessão
+        # principal, sem entrada própria na sidebar.  Reutiliza a mesma
+        # integração de shell e o mesmo ProcessManager do gerenciador.
+        self.panel_manager = PanelManager(
+            self.manager,
+            shell_path=self.manager.shell_path,
+            home=self.home,
+            integration=self.manager.integration,
+            process_manager=self.manager.process_manager,
+            settings=self.settings,
+        )
+        self.panel_manager.on_panel_closed = self._on_panel_session_closed
+
     # ============================================================== início
     def start(self) -> None:
         """Cria a sessão inicial (Terminal 1) depois que a janela é exibida."""
@@ -310,24 +349,83 @@ class MainWindow(Gtk.Window):
 
     def _on_session_removed(self, manager, session) -> None:
         self.sidebar.remove_session(session)
+
+        # Encerra e remove os painéis split que pertenciam a esta sessão.
+        panel_tokens: list[str] = []
+        if self.panel_manager is not None:
+            panel_tokens = self.panel_manager.panels_for(session.token)
+            # O encerramento dos processos é assíncrono; os widgets são
+            # destruídos abaixo junto com o workspace.
+            self.panel_manager.close_group(session.token)
+        workspace = self._workspaces.pop(session.token, None)
+
+        for panel_token in panel_tokens:
+            panel_page = self._pages.pop(panel_token, None)
+            self._panels.pop(panel_token, None)
+            if panel_page is not None and workspace is None:
+                # Sem workspace (caso defensivo): destrói a página diretamente.
+                panel_page.destroy()
+
         page = self._pages.pop(session.token, None)
         if page is not None:
-            self.stack.remove(page)
+            parent = page.get_parent()
+            if parent is self.stack:
+                self.stack.remove(page)
+            elif parent is not None:
+                parent.remove(page)
             page.destroy()
+
+        if workspace is not None:
+            if workspace.get_parent() is self.split_stack:
+                self.split_stack.remove(workspace)
+            workspace.destroy()
+
+        # Se a sessão removida era a ativa, o active-changed de substituição
+        # reconstrói a camada; aqui apenas garantimos que a camada split não
+        # fique apontando para um workspace destruído.
+        if self._active_panel_token in panel_tokens:
+            self._active_panel_token = None
 
     def _on_active_changed(self, manager, session) -> None:
         if session is None:
             self.sidebar.select(None)
             self.set_title("TermSwarm")
+            self._split_mode = False
+            self._active_panel_token = None
+            self.split_stack.hide()
+            self.stack.show()
             # A janela permanece aberta após o fechamento da última sessão,
             # permitindo ao usuário criar uma nova sessão.
             return
-        page = self._pages.get(session.token)
-        if page is not None:
-            self.stack.set_visible_child(page)
         self.sidebar.select(session)
         self.set_title(f"{session.name} — TermSwarm")
+        self._present_session(session)
         self._focus_active_terminal()
+
+    def _present_session(self, session) -> None:
+        """Alterna entre a visão em Stack (painel único) e o SplitView."""
+        workspace = self._workspaces.get(session.token)
+        if workspace is not None and workspace.has_aux_panels():
+            self.stack.hide()
+            self.split_stack.show()
+            if workspace.get_parent() is not self.split_stack:
+                self.split_stack.add_named(workspace, session.token)
+            self.split_stack.set_visible_child(workspace)
+            self._split_mode = True
+            self._active_panel_token = workspace.active_token
+        else:
+            self.split_stack.hide()
+            self.stack.show()
+            self._split_mode = False
+            self._active_panel_token = None
+            page = self._pages.get(session.token)
+            if page is not None:
+                if page.get_parent() is not self.stack:
+                    # A página primária pode ter ficado fora do Stack após o
+                    # colapso de um workspace; garante a reinserção.
+                    if self.stack.get_child_by_name(session.token) is None:
+                        self.stack.add_named(page, session.token)
+                self.stack.set_visible_child(page)
 
     def _close_if_empty(self) -> bool:
         if not self._closing and not self.manager.sessions and not self.manager.shutting_down:
@@ -412,28 +510,233 @@ class MainWindow(Gtk.Window):
         self._focus_active_terminal()
 
     def _focus_active_terminal(self) -> None:
-        session = self.manager.active
-        page = self._pages.get(session.token) if session is not None else None
+        page = self._active_terminal_page()
         if page is not None:
             page.focus_terminal()
 
-    def copy_active(self) -> None:
+    def _active_workspace(self) -> SplitView | None:
+        """Workspace split da sessão principal ativa (se houver painéis)."""
         session = self.manager.active
-        if session is not None and session.terminal.get_has_selection():
-            session.terminal.copy_clipboard()
+        if session is None:
+            return None
+        workspace = self._workspaces.get(session.token)
+        if workspace is not None and workspace.has_aux_panels():
+            return workspace
+        return None
+
+    def _active_terminal_page(self) -> TerminalPage | None:
+        """Página com foco real: o painel ativo no split, ou a sessão ativa."""
+        workspace = self._active_workspace()
+        if workspace is not None:
+            token = workspace.active_token or self._active_panel_token
+            page = self._pages.get(token) if token is not None else None
+            if page is not None:
+                return page
+        session = self.manager.active
+        return self._pages.get(session.token) if session is not None else None
+
+    def copy_active(self) -> None:
+        page = self._active_terminal_page()
+        if page is not None and page.terminal.get_has_selection():
+            page.terminal.copy_clipboard()
 
     def paste_active(self) -> None:
+        page = self._active_terminal_page()
+        if page is not None:
+            page.terminal.paste_clipboard()
+
+    # ====================================================== split terminal
+    def split_session_vertical(self, session) -> None:
+        """Divisão vertical (divisor vertical; painéis lado a lado)."""
+        self._split_session(session, PANE_HORIZONTAL)
+
+    def split_session_horizontal(self, session) -> None:
+        """Divisão horizontal (divisor horizontal; painéis empilhados)."""
+        self._split_session(session, PANE_VERTICAL)
+
+    def split_focused_vertical(self) -> None:
+        page = self._active_terminal_page()
+        if page is not None:
+            self.split_session_vertical(page.session)
+
+    def split_focused_horizontal(self) -> None:
+        page = self._active_terminal_page()
+        if page is not None:
+            self.split_session_horizontal(page.session)
+
+    def focus_next_panel(self) -> None:
+        workspace = self._active_workspace()
+        if workspace is not None:
+            workspace.focus_delta(1)
+
+    def focus_previous_panel(self) -> None:
+        workspace = self._active_workspace()
+        if workspace is not None:
+            workspace.focus_delta(-1)
+
+    def close_focused_panel(self) -> None:
+        token = self._active_panel_token
+        if token and self.panel_manager is not None and self.panel_manager.is_panel(token):
+            panel_session = self.panel_manager.get(token)
+            if panel_session is not None:
+                self.request_close_session(panel_session)
+
+    def session_has_split(self, session) -> bool:
+        """True se a sessão (ou a dona do painel) tem painéis divididos."""
+        if session is None or self.panel_manager is None:
+            return False
+        parent = session.token
+        if self.panel_manager.is_panel(parent):
+            parent = self.panel_manager.parent_of(parent)
+        return bool(self.panel_manager.panels_for(parent))
+
+    def deactivate_split(self) -> None:
+        """Encerra todos os painéis da sessão ativa, pela via correta.
+
+        Usado pelo item de menu "Fechar todos os painéis divididos": cada
+        painel tem seu processo encerrado pelo PanelManager (não apenas o
+        widget removido), e a visão retorna ao painel único do Stack.
+        """
+        if self._closing or self.panel_manager is None:
+            return
         session = self.manager.active
-        if session is not None:
-            session.terminal.paste_clipboard()
+        if session is None:
+            return
+        parent = session.token
+        if self.panel_manager.is_panel(parent):
+            parent = self.panel_manager.parent_of(parent)
+        if parent and self.panel_manager.panels_for(parent):
+            self.panel_manager.close_group(parent)
+
+    def _split_session(self, session, orientation: str) -> None:
+        """Cria um painel independente e o insere ao lado do painel alvo."""
+        if self._closing or self.manager.shutting_down or session is None:
+            return
+        if self.panel_manager is None:
+            return
+
+        target_token = session.token
+        if self.panel_manager.is_panel(target_token):
+            parent_token = self.panel_manager.parent_of(target_token)
+        else:
+            parent_token = target_token
+
+        main_session = next(
+            (item for item in self.manager.sessions if item.token == parent_token),
+            None,
+        )
+        if main_session is None:
+            return
+
+        workspace = self._workspaces.get(parent_token)
+        if workspace is None:
+            workspace = SplitView(
+                parent_token,
+                page_provider=self._pages.get,
+                on_close_request=self._on_pane_close_clicked,
+                on_focus_change=self._on_workspace_focus,
+            )
+            self._workspaces[parent_token] = workspace
+            self.split_stack.add_named(workspace, parent_token)
+
+        panel_session = self.panel_manager.create_panel(main_session)
+        panel_page = TerminalPage(panel_session, self)
+        self._pages[panel_session.token] = panel_page
+        self._panels[panel_session.token] = panel_page
+
+        workspace.split_leaf(target_token, panel_session.token, orientation)
+        self._present_workspace(parent_token)
+
+    def _present_workspace(self, parent_token: str) -> None:
+        workspace = self._workspaces.get(parent_token)
+        if workspace is None:
+            return
+        self.stack.hide()
+        self.split_stack.show()
+        if workspace.get_parent() is not self.split_stack:
+            self.split_stack.add_named(workspace, parent_token)
+        self.split_stack.set_visible_child(workspace)
+        self._split_mode = True
+        self._active_panel_token = workspace.active_token
+
+    def _on_workspace_focus(self, token: str) -> None:
+        self._active_panel_token = token
+
+    def _on_pane_close_clicked(self, token: str) -> None:
+        if self.panel_manager is None:
+            return
+        panel_session = self.panel_manager.get(token)
+        if panel_session is not None:
+            self.request_close_session(panel_session)
+
+    def _on_panel_session_closed(self, token: str, parent_token: str | None) -> None:
+        """Processo do painel encerrado: remove o widget e colapsa se necessário."""
+        if self._closing:
+            return
+        page = self._pages.pop(token, None)
+        self._panels.pop(token, None)
+
+        # Destrói a página explicitamente antes de reconstruir o workspace.
+        if page is not None:
+            parent = page.get_parent()
+            if parent is not None:
+                parent.remove(page)
+            page.destroy()
+
+        if parent_token is None:
+            return
+        workspace = self._workspaces.get(parent_token)
+        if workspace is None:
+            return
+
+        collapsed = workspace.close_leaf(token)
+        if collapsed:
+            # Único painel restante é o primário: devolve sua página ao Stack.
+            primary_page = self._pages.get(parent_token)
+            if primary_page is not None:
+                parent = primary_page.get_parent()
+                if parent is not None:
+                    parent.remove(primary_page)
+            if workspace.get_parent() is self.split_stack:
+                self.split_stack.remove(workspace)
+            workspace.destroy()
+            self._workspaces.pop(parent_token, None)
+
+            if self.manager.active is not None and self.manager.active.token == parent_token:
+                self._split_mode = False
+                self._active_panel_token = None
+                self.split_stack.hide()
+                self.stack.show()
+                if primary_page is not None:
+                    if self.stack.get_child_by_name(parent_token) is None:
+                        self.stack.add_named(primary_page, parent_token)
+                    self.stack.set_visible_child(primary_page)
+                    primary_page.focus_terminal()
+        elif self.manager.active is not None and self.manager.active.token == parent_token:
+            self._present_workspace(parent_token)
 
     def request_close_active(self) -> None:
         self.request_close_session(self.manager.active)
 
     def request_close_session(self, session) -> None:
-        """Confirma e encerra apenas a sessão indicada."""
+        """Confirma e encerra apenas a sessão indicada (ou painel)."""
         if self._closing or session is None:
             return
+
+        # Painéis split não vivem em manager.sessions, mas têm encerramento
+        # próprio no PanelManager.
+        if self.panel_manager is not None and self.panel_manager.is_panel(session.token):
+            if self._confirming:
+                return
+            self._confirming = True
+            try:
+                confirmed = confirm_close_session(self, session)
+            finally:
+                self._confirming = False
+            if confirmed and not self._closing:
+                self.panel_manager.close_panel(session.token)
+            return
+
         if session not in self.manager.sessions:
             return
         if self._confirming:
@@ -593,6 +896,24 @@ class MainWindow(Gtk.Window):
         if shift and keyval in (Gdk.KEY_W, Gdk.KEY_w):
             self.request_close_active()
             return True
+        # ----- Split Terminal (Etapa 1): atalhos reais de painel -----
+        # E = divisão vertical (lado a lado); O = divisão horizontal (empilhado);
+        # X = fechar o painel focado; J/K = navegar entre painéis.
+        if shift and keyval in (Gdk.KEY_E, Gdk.KEY_e):
+            self.split_focused_vertical()
+            return True
+        if shift and keyval in (Gdk.KEY_O, Gdk.KEY_o):
+            self.split_focused_horizontal()
+            return True
+        if shift and keyval in (Gdk.KEY_X, Gdk.KEY_x):
+            self.close_focused_panel()
+            return True
+        if shift and keyval in (Gdk.KEY_J, Gdk.KEY_j):
+            self.focus_next_panel()
+            return True
+        if shift and keyval in (Gdk.KEY_K, Gdk.KEY_k):
+            self.focus_previous_panel()
+            return True
         if not shift and keyval == Gdk.KEY_Tab:
             self.manager.select_next()
             return True
@@ -665,9 +986,34 @@ class MainWindow(Gtk.Window):
         self.storage.save(self.settings)
         self.agent_runtime.shutdown()
         self.hide()
-        self.manager.shutdown(self._finish_shutdown)
+
+        # Barreira combinada: a aplicação só é finalizada depois de encerrar
+        # as sessões principais E todos os painéis split, garantindo que
+        # nenhum processo de painel fique órfão.
+        pending = {"sessions": False, "panels": False}
+
+        def maybe_finish() -> None:
+            if pending["sessions"] and pending["panels"]:
+                self._finish_shutdown()
+
+        def sessions_done() -> None:
+            pending["sessions"] = True
+            maybe_finish()
+
+        def panels_done() -> None:
+            pending["panels"] = True
+            maybe_finish()
+
+        self.manager.shutdown(sessions_done)
+        if self.panel_manager is not None:
+            self.panel_manager.shutdown_all(panels_done)
+        else:
+            pending["panels"] = True
 
     def _finish_shutdown(self) -> None:
+        if self._shutdown_finished:
+            return
+        self._shutdown_finished = True
         log.info("Encerramento concluído; finalizando aplicação")
         self.destroy()
         self.app.quit()

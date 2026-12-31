@@ -687,3 +687,55 @@ headerbar .app-icon {
   padding: 2px;
   background-repeat: no-repeat;
 }
+
+/* ------------------------------------------------------ Split Terminal */
+.split-workspace,
+.split-paned {
+  background-color: #0d0d12;
+}
+
+.split-paned > separator {
+  background-image: none;
+  background-color: #1b1b26;
+  border: none;
+}
+
+paned.split-paned-h > separator {
+  min-width: 6px;
+  margin: 0 1px;
+}
+
+paned.split-paned-v > separator {
+  min-height: 6px;
+  margin: 1px 0;
+}
+
+.pane-leaf {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-color: #0d0d12;
+}
+
+/* Indicador discreto de painel ativo: apenas a borda roxa já usada no tema. */
+.pane-leaf.pane-active {
+  border-color: rgba(201, 184, 255, 0.85);
+}
+
+button.pane-close {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  margin: 0;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(20, 20, 30, 0.72);
+  color: #cfcbe4;
+  font-size: 11px;
+  box-shadow: none;
+}
+
+button.pane-close:hover {
+  background-color: #c95570;
+  border-color: #d4617a;
+  color: #ffffff;
+}

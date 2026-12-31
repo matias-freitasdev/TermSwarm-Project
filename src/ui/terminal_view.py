@@ -60,6 +60,22 @@ class TerminalPage(Gtk.Overlay):
         self._add_menu_item("Limpar terminal", self._clear_terminal)
         self._menu.append(Gtk.SeparatorMenuItem())
         self._add_menu_item("Novo terminal", self.actions.new_session)
+        self._menu.append(Gtk.SeparatorMenuItem())
+        # Ações de Split Terminal (Etapa 1).  Os callbacks recebem a própria
+        # sessão da página clicada, então o split nasce no painel correto.
+        self._add_menu_item(
+            "Dividir vertical (lado a lado)",
+            lambda: self.actions.split_session_vertical(self.session),
+        )
+        self._add_menu_item(
+            "Dividir horizontal (em cima/embaixo)",
+            lambda: self.actions.split_session_horizontal(self.session),
+        )
+        self._deactivate_item = self._add_menu_item(
+            "Fechar todos os painéis divididos",
+            self.actions.deactivate_split,
+        )
+        self._menu.append(Gtk.SeparatorMenuItem())
         self._add_menu_item(
             f"Encerrar {self.session.name}",
             lambda: self.actions.request_close_session(self.session),
@@ -76,6 +92,12 @@ class TerminalPage(Gtk.Overlay):
         if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
             self.terminal.grab_focus()
             self._copy_item.set_sensitive(self.terminal.get_has_selection())
+            has_split = False
+            try:
+                has_split = bool(self.actions.session_has_split(self.session))
+            except Exception:
+                has_split = False
+            self._deactivate_item.set_sensitive(has_split)
             self._menu.show_all()
             self._menu.popup_at_pointer(event)
             return True
