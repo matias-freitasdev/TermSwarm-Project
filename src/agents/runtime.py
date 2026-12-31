@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import shlex
-import shutil
 import signal
 import sys
 import threading
@@ -167,8 +166,14 @@ class AgentRuntime(GObject.GObject):
         return Path(os.path.expanduser(gemini_home)) / ".gemini" / "tmp"
 
     def find_executable(self, spec: AgentSpec) -> str | None:
-        path = self._env.get("PATH", os.defpath)
-        return shutil.which(spec.command, path=path)
+        # Descoberta robusta e única (PATH do ambiente + diretórios comuns e
+        # gerenciadores de versão), compartilhada com AgentSpec.  O PATH do
+        # processo gráfico costuma não incluir o nvm do shell interativo.
+        from agents.discovery import find_agent_executable
+
+        return find_agent_executable(
+            spec.command, env=self._env, home=self.home
+        )
 
     def is_installed(self, spec: AgentSpec) -> bool:
         return self.find_executable(spec) is not None

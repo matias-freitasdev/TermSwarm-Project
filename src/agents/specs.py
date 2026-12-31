@@ -5,6 +5,8 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass
 
+from agents.discovery import find_agent_executable
+
 
 @dataclass(frozen=True)
 class AgentSpec:
@@ -20,8 +22,18 @@ class AgentSpec:
     icon: str = ""
 
     def find_executable(self, path: str | None = None) -> str | None:
-        """Retorna o caminho do executável no ``PATH`` ou ``None``."""
-        return shutil.which(self.command, path=path)
+        """Retorna o caminho do executável ou ``None``.
+
+        Com ``path`` explícito, consulta apenas esse diretório/PATH (contrato
+        antigo e determinístico para testes).  Sem ``path``, usa a descoberta
+        robusta compartilhada, que além do ``PATH`` do processo procura em
+        diretórios comuns e de gerenciadores de versão (nvm, volta, asdf,
+        mise, pnpm, yarn, bun), essencial para o lançamento gráfico via
+        arquivo ``.desktop``.
+        """
+        if path is not None:
+            return shutil.which(self.command, path=path)
+        return find_agent_executable(self.command)
 
     def is_installed(self, path: str | None = None) -> bool:
         return self.find_executable(path) is not None

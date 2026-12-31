@@ -151,7 +151,8 @@ class Sidebar(Gtk.Box):
                 )
             else:
                 item.set_tooltip_text(
-                    f"Comando '{agent.command}' não encontrado no PATH"
+                    f"Comando '{agent.command}' não encontrado no PATH nem em "
+                    "diretórios de instalação comuns ou de gerenciadores de versão"
                 )
 
     def _on_new_tab_toggled(self, button) -> None:

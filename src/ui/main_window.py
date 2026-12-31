@@ -112,6 +112,7 @@ class MainWindow(Gtk.Window):
         self._build_headerbar()
         self._build_content()
         self._init_manager()
+        self._log_agent_discovery()
         self._sync_appearance_controls()
 
         self.connect("key-press-event", self._on_key_press)
@@ -344,6 +345,25 @@ class MainWindow(Gtk.Window):
             settings=self.settings,
         )
         self.panel_manager.on_panel_closed = self._on_panel_session_closed
+
+    def _log_agent_discovery(self) -> None:
+        """Registra os executáveis de agente descobertos no boot.
+
+        Facilita diagnosticar diferenças de PATH entre terminal e lançamento
+        gráfico (arquivo ``.desktop``): o log mostra o caminho absoluto de
+        cada CLI ou a ausência dele.
+        """
+        try:
+            from agents.specs import AGENTS
+
+            for spec in AGENTS:
+                executable = self.agent_runtime.find_executable(spec)
+                if executable:
+                    log.info("Agente detectado: %s -> %s", spec.command, executable)
+                else:
+                    log.info("Agente não detectado: %s", spec.command)
+        except Exception:  # pragma: no cover - diagnóstico não pode quebrar a UI
+            log.debug("Falha ao registrar descoberta de agentes", exc_info=True)
 
     # ============================================================== início
     def start(self) -> None:

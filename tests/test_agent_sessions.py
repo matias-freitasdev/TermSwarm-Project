@@ -222,6 +222,9 @@ def test_manager_fallback_without_runtime_checks_installation_and_quotes(tmp_pat
     gemini_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     gemini_bin.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir))
+    # A descoberta robusta também procura em diretórios do HOME; isola o HOME
+    # temporário para que a máquina real do desenvolvedor não vaze no teste.
+    monkeypatch.setenv("HOME", str(tmp_path))
 
     monkeypatch.setattr(session_manager_module, "TerminalSession", FakeSession)
     integration = ShellIntegration(tmp_path / "shell", home=str(tmp_path))
