@@ -386,23 +386,30 @@ def test_fechar_sessao_encerra_tambem_abas(env):
 
 
 # -------------------- limite da Etapa 2.2: split por aba fica para a 2.3
-def test_split_em_aba_extra_e_protegido_nesta_etapa(env):
+def test_split_em_aba_extra_possui_arvore_propria_independente(env):
+    """Etapa 2.3: qualquer aba pode ser dividida; árvores não se misturam."""
     win = env.win
     main = make_main(env)
     tab, terminal = make_tab(env)
 
-    # Ação de split só é permitida no terminal principal ou em painéis split.
+    # Ação de split permitida no terminal principal e na raiz da aba extra.
     assert win.can_split_session(main) is True
-    assert win.can_split_session(terminal) is False
+    assert win.can_split_session(terminal) is True
 
-    # Tentar dividir a raiz da aba extra não cria painel nem corrompe a árvore.
+    # Divide a aba extra: workspace próprio chaveado pelo root da aba.
     before_panels = len(win._panels)
     win.split_session_vertical(terminal)
-    pump(0.2)
-    assert len(win._panels) == before_panels
-
-    # O split da aba âncora continua funcionando (Etapa 1 preservada).
-    win.split_session_vertical(main)
     assert wait_until(lambda: len(win._panels) == before_panels + 1)
-    workspace = win._workspaces[main.token]
-    assert workspace.tree.leaf_count() == 2
+    extra_ws = win._workspaces[tab.root_token]
+    assert extra_ws.primary_token == tab.root_token
+    assert extra_ws.tree.leaf_count() == 2
+
+    # A aba âncora permanece sem split e com árvore separada.
+    assert main.token not in win._workspaces
+    anchor = win.tab_manager.tabs_for(main.token)[0]
+    win._on_tab_selected(anchor.id)
+    win.split_session_vertical(main)
+    assert wait_until(lambda: len(win._panels) == before_panels + 2)
+    anchor_ws = win._workspaces[main.token]
+    assert anchor_ws.tree.leaf_count() == 2
+    assert set(anchor_ws.tree.tokens()).isdisjoint(extra_ws.tree.tokens())

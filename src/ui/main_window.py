@@ -371,57 +371,52 @@ class MainWindow(Gtk.Window):
     def _on_session_removed(self, manager, session) -> None:
         self.sidebar.remove_session(session)
 
-        # Estado das abas internas desta sessão (a âncora tem o mesmo token
-        # da sessão; abas extras possuem terminais-raiz auxiliares).
-        tab_root_tokens = {
-            tab.root_token
-            for tab in self.tab_manager.tabs_for(session.token)
-            if not tab.is_anchor
-        }
-        self.tab_manager.close_session(session.token)
-        for root_token in tab_root_tokens:
-            self._tab_pages.pop(root_token, None)
+        # Abas internas desta sessão (a âncora tem o mesmo token da sessão;
+        # abas extras possuem terminais-raiz auxiliares).
+        tabs = self.tab_manager.tabs_for(session.token)
+        workspace_keys = [tab.root_token for tab in tabs]
 
-        # Encerra e remove os terminais auxiliares (painéis split E raízes de
-        # abas extras) que pertenciam a esta sessão.
+        # Encerra todos os terminais auxiliares (raízes de abas E painéis
+        # split) que pertenciam a esta sessão.
         panel_tokens: list[str] = []
         if self.panel_manager is not None:
             panel_tokens = self.panel_manager.panels_for(session.token)
-            # O encerramento dos processos é assíncrono; os widgets dos
-            # painéis split são destruídos junto com o workspace abaixo.
+            # O encerramento dos processos é assíncrono.
             self.panel_manager.close_group(session.token)
-        workspace = self._workspaces.pop(session.token, None)
 
+        # Cada aba tem seu próprio SplitView, chaveado pelo root_token.
+        # Destrói todos os workspaces da sessão (e as páginas-filha).
+        for root_key in workspace_keys:
+            workspace = self._workspaces.pop(root_key, None)
+            if workspace is not None:
+                if workspace.get_parent() is self.split_stack:
+                    self.split_stack.remove(workspace)
+                workspace.destroy()
+
+        # Remove o estado das abas e os índices de páginas.
+        self.tab_manager.close_session(session.token)
+        for tab in tabs:
+            self._tab_pages.pop(tab.id, None)
+
+        # Remove páginas auxiliares que ainda tenham pai (raízes de abas
+        # únicas no Stack global). Páginas filhas de workspaces destruídos
+        # acima já estão sem pai e são liberadas com o contêiner.
         for aux_token in panel_tokens:
             aux_page = self._pages.pop(aux_token, None)
             self._panels.pop(aux_token, None)
-            if aux_page is None:
-                continue
-            if aux_token in tab_root_tokens:
-                # Raiz de aba extra vive no Stack global, não no workspace.
+            if aux_page is not None and aux_page.get_parent() is not None:
                 parent = aux_page.get_parent()
                 if parent is not None:
                     parent.remove(aux_page)
                 aux_page.destroy()
-            elif workspace is None:
-                # Sem workspace (caso defensivo): destrói a página diretamente.
-                aux_page.destroy()
-            # Páginas de painel split (demais) são filhas do workspace e
-            # destruídas por workspace.destroy().
 
+        # Página primária (aba âncora).
         page = self._pages.pop(session.token, None)
-        if page is not None:
+        if page is not None and page.get_parent() is not None:
             parent = page.get_parent()
-            if parent is self.stack:
-                self.stack.remove(page)
-            elif parent is not None:
+            if parent is not None:
                 parent.remove(page)
             page.destroy()
-
-        if workspace is not None:
-            if workspace.get_parent() is self.split_stack:
-                self.split_stack.remove(workspace)
-            workspace.destroy()
 
         # Se a sessão removida era a ativa, o active-changed de substituição
         # reconstrói a camada; aqui apenas garantimos que a camada split não
@@ -461,18 +456,19 @@ class MainWindow(Gtk.Window):
     def _present_tab(self, session, tab) -> None:
         """Alterna o conteúdo da área entre Stack e SplitView da aba ativa.
 
-        Nesta etapa (2.2), apenas a aba âncora hospeda a árvore de split da
-        Etapa 1; abas extras são terminais únicos.  A Etapa 2.3 estende o
-        SplitView para uma árvore independente por aba.
+        Cada aba possui sua própria árvore de painéis (Etapa 2.3),
+        chaveada pelo ``root_token`` da aba.  Para a aba âncora,
+        ``root_token == session.token``, preservando o comportamento da
+        Etapa 1.
         """
-        is_anchor = bool(tab is not None and tab.is_anchor)
-        workspace = self._workspaces.get(session.token) if is_anchor else None
+        root_token = tab.root_token if tab is not None else session.token
+        workspace = self._workspaces.get(root_token)
 
         if workspace is not None and workspace.has_aux_panels():
             self.stack.hide()
             self.split_stack.show()
             if workspace.get_parent() is not self.split_stack:
-                self.split_stack.add_named(workspace, session.token)
+                self.split_stack.add_named(workspace, root_token)
             self.split_stack.set_visible_child(workspace)
             self._split_mode = True
             self._active_panel_token = workspace.active_token
@@ -481,7 +477,6 @@ class MainWindow(Gtk.Window):
             self.stack.show()
             self._split_mode = False
             self._active_panel_token = None
-            root_token = tab.root_token if tab is not None else session.token
             page = self._pages.get(root_token)
             if page is not None:
                 if page.get_parent() is not self.stack:
@@ -580,6 +575,7 @@ class MainWindow(Gtk.Window):
         self._perform_close_tab(tab_id)
 
     def _perform_close_tab(self, tab_id: str) -> None:
+        """Remove completamente uma aba extra: widgets, estado e processos."""
         tab = self.tab_manager.get(tab_id)
         if tab is None or tab.is_anchor:
             return
@@ -587,26 +583,38 @@ class MainWindow(Gtk.Window):
             (s for s in self.manager.sessions if s.token == tab.session_token),
             None,
         )
+        root_key = tab.root_token
 
-        # Remove o estado da aba e ativa a vizinha.
-        closed = self.tab_manager.close_tab(tab_id)
-        page = self._tab_pages.pop(tab_id, None)
-        if page is None:
-            page = self._pages.pop(closed.root_token, None)
-        else:
-            self._pages.pop(closed.root_token, None)
+        # Workspace próprio da aba (quando há splits). Destruí-lo destrói
+        # também as TerminalPage filhas (raiz + painéis).
+        workspace = self._workspaces.pop(root_key, None)
+        leaf_tokens = (
+            list(workspace.tree.tokens()) if workspace is not None else [root_key]
+        )
+        if workspace is not None:
+            if workspace.get_parent() is self.split_stack:
+                self.split_stack.remove(workspace)
+            workspace.destroy()
 
-        # Encerra o terminal-raiz e quaisquer painéis da aba (2.3).
+        # Remove índices e destrói páginas que ainda tenham pai (caso da raiz
+        # única vivendo no Stack global).
+        self._tab_pages.pop(tab_id, None)
+        for token in leaf_tokens:
+            page = self._pages.pop(token, None)
+            self._panels.pop(token, None)
+            if page is not None and page.get_parent() is not None:
+                parent = page.get_parent()
+                if parent is not None:
+                    parent.remove(page)
+                page.destroy()
+
+        # Remove o estado da aba (ativa a vizinha) e encerra os processos
+        # remanescentes (raiz e painéis) vinculados ao tab_id.
+        self.tab_manager.close_tab(tab_id)
         if self.panel_manager is not None:
             self.panel_manager.close_tab(tab_id)
 
-        if page is not None:
-            parent = page.get_parent()
-            if parent is not None:
-                parent.remove(page)
-            page.destroy()
-
-        if session is not None:
+        if session is not None and not self._closing:
             neighbor = self.tab_manager.active_tab(session.token)
             self._refresh_tab_strip()
             self._present_tab(session, neighbor)
@@ -640,16 +648,12 @@ class MainWindow(Gtk.Window):
             self.tab_strip.start_rename(tab.id)
 
     def can_split_session(self, session) -> bool:
-        """Split da Etapa 1 vale para terminal principal e painéis split.
-
-        Raízes de abas extras só passam a ter árvore de painéis própria na
-        Etapa 2.3; até lá, a ação é desabilitada nessas páginas.
-        """
+        """Split vale para terminal principal, raiz de aba ou painel."""
         if session is None or self.panel_manager is None:
             return False
         if any(s.token == session.token for s in self.manager.sessions):
             return True
-        return self.panel_manager.kind_of(session.token) == "pane"
+        return self.panel_manager.is_panel(session.token)
 
     def _close_if_empty(self) -> bool:
         if not self._closing and not self.manager.sessions and not self.manager.shutting_down:
@@ -739,15 +743,13 @@ class MainWindow(Gtk.Window):
             page.focus_terminal()
 
     def _active_workspace(self) -> SplitView | None:
-        """Workspace split da aba âncora ativa (se houver painéis)."""
+        """Workspace split da aba ativa (se a aba tiver painéis)."""
         session = self.manager.active
         if session is None:
             return None
         tab = self.tab_manager.active_tab(session.token)
-        if tab is not None and not tab.is_anchor:
-            # Abas extras ainda não têm árvore de painéis própria (Etapa 2.3).
-            return None
-        workspace = self._workspaces.get(session.token)
+        root_token = tab.root_token if tab is not None else session.token
+        workspace = self._workspaces.get(root_token)
         if workspace is not None and workspace.has_aux_panels():
             return workspace
         return None
@@ -813,81 +815,109 @@ class MainWindow(Gtk.Window):
             if panel_session is not None:
                 self.request_close_session(panel_session)
 
+    def _owner_tab_for_token(self, token: str):
+        """Retorna ``(main_session, Tab)`` donos de um terminal (raiz/painel)."""
+        if self.panel_manager is None:
+            return None, None
+        # Terminal principal de sessão (aba âncora).
+        main_session = next(
+            (s for s in self.manager.sessions if s.token == token), None
+        )
+        if main_session is not None:
+            tabs = self.tab_manager.tabs_for(main_session.token)
+            anchor = next((t for t in tabs if t.is_anchor), tabs[0] if tabs else None)
+            return main_session, anchor
+
+        tab_id = self.panel_manager.tab_of(token)
+        tab = self.tab_manager.get(tab_id) if tab_id else None
+        if tab is not None:
+            main_session = next(
+                (s for s in self.manager.sessions if s.token == tab.session_token),
+                None,
+            )
+            return main_session, tab
+
+        # Fallback: painel sem tab_id -> aba âncora da sessão pai.
+        parent = self.panel_manager.parent_of(token)
+        main_session = next(
+            (s for s in self.manager.sessions if s.token == parent), None
+        )
+        if main_session is not None:
+            tabs = self.tab_manager.tabs_for(main_session.token)
+            anchor = next((t for t in tabs if t.is_anchor), tabs[0] if tabs else None)
+            return main_session, anchor
+        return None, None
+
     def session_has_split(self, session) -> bool:
-        """True se a sessão (ou a dona do painel) tem painéis divididos."""
-        if session is None or self.panel_manager is None:
+        """True se a aba dona do terminal tem painéis divididos."""
+        if session is None:
             return False
-        parent = session.token
-        if self.panel_manager.is_panel(parent):
-            parent = self.panel_manager.parent_of(parent)
-        return bool(self.panel_manager.panels_for(parent))
+        _main, tab = self._owner_tab_for_token(session.token)
+        if tab is None:
+            return False
+        workspace = self._workspaces.get(tab.root_token)
+        return bool(workspace is not None and workspace.has_aux_panels())
 
     def deactivate_split(self) -> None:
-        """Encerra todos os painéis da sessão ativa, pela via correta.
+        """Encerra os painéis split da aba ativa (não de outras abas).
 
-        Usado pelo item de menu "Fechar todos os painéis divididos": cada
-        painel tem seu processo encerrado pelo PanelManager (não apenas o
-        widget removido), e a visão retorna ao painel único do Stack.
+        Cada painel passa pelo ``close_panel``, cujo callback faz o colapso
+        recursivo da árvore e devolve a raiz ao Stack.  Processos são
+        encerrados pelo PanelManager, não apenas widgets removidos.
         """
         if self._closing or self.panel_manager is None:
             return
         session = self.manager.active
         if session is None:
             return
-        parent = session.token
-        if self.panel_manager.is_panel(parent):
-            parent = self.panel_manager.parent_of(parent)
-        if parent and self.panel_manager.panels_for(parent):
-            self.panel_manager.close_group(parent)
+        tab = self.tab_manager.active_tab(session.token)
+        if tab is None:
+            return
+        workspace = self._workspaces.get(tab.root_token)
+        if workspace is None or not workspace.has_aux_panels():
+            return
+        root_token = tab.root_token
+        pane_tokens = [t for t in workspace.tree.tokens() if t != root_token]
+        for token in pane_tokens:
+            if self.panel_manager.is_panel(token):
+                self.panel_manager.close_panel(token)
 
     def _split_session(self, session, orientation: str) -> None:
-        """Cria um painel independente e o insere ao lado do painel alvo."""
+        """Cria um painel independente na árvore da aba dona do terminal."""
         if self._closing or self.manager.shutting_down or session is None:
             return
         if self.panel_manager is None:
             return
 
         target_token = session.token
-        kind = self.panel_manager.kind_of(target_token)
-        if kind == "tab-root":
-            # Árvores de painéis independentes por aba chegam na Etapa 2.3.
-            # Evita inserir uma raiz de aba como folha da árvore da âncora.
-            log.debug("Split em aba extra ainda não suportado (Etapa 2.3)")
-            return
-        if kind == "pane":
-            parent_token = self.panel_manager.parent_of(target_token)
-        else:
-            parent_token = target_token
-
-        main_session = next(
-            (item for item in self.manager.sessions if item.token == parent_token),
-            None,
-        )
-        if main_session is None:
+        main_session, owner_tab = self._owner_tab_for_token(target_token)
+        if main_session is None or owner_tab is None:
             return
 
-        workspace = self._workspaces.get(parent_token)
+        root_key = owner_tab.root_token
+        workspace = self._workspaces.get(root_key)
         if workspace is None:
             workspace = SplitView(
-                parent_token,
+                root_key,
                 page_provider=self._pages.get,
                 on_close_request=self._on_pane_close_clicked,
                 on_focus_change=self._on_workspace_focus,
             )
-            self._workspaces[parent_token] = workspace
-            self.split_stack.add_named(workspace, parent_token)
+            self._workspaces[root_key] = workspace
+            self.split_stack.add_named(workspace, root_key)
 
-        anchor_tab = self.tab_manager.active_tab(parent_token)
-        tab_id = anchor_tab.id if anchor_tab is not None and anchor_tab.is_anchor else None
         panel_session = self.panel_manager.create_panel(
-            main_session, tab_id=tab_id
+            main_session, tab_id=owner_tab.id
         )
         panel_page = TerminalPage(panel_session, self)
         self._pages[panel_session.token] = panel_page
         self._panels[panel_session.token] = panel_page
 
         workspace.split_leaf(target_token, panel_session.token, orientation)
-        self._present_workspace(parent_token)
+        # Garante que a aba dona do split é a ativa e exibe seu workspace.
+        if self.tab_manager.active_tab_id(main_session.token) != owner_tab.id:
+            self.tab_manager.set_active(owner_tab.id)
+        self._present_workspace(root_key)
 
     def _present_workspace(self, parent_token: str) -> None:
         workspace = self._workspaces.get(parent_token)
@@ -911,10 +941,37 @@ class MainWindow(Gtk.Window):
         if panel_session is not None:
             self.request_close_session(panel_session)
 
-    def _on_panel_session_closed(self, token: str, parent_token: str | None) -> None:
-        """Processo do painel encerrado: remove o widget e colapsa se necessário."""
+    def _on_panel_session_closed(
+        self,
+        token: str,
+        parent_token: str | None,
+        tab_id: str | None = None,
+        kind: str | None = None,
+    ) -> None:
+        """Terminal auxiliar encerrado: remove widget e estado correspondente.
+
+        * ``tab-root``: o shell da aba extra terminou (saída natural) — a aba
+          inteira é removida, incluindo seus painéis ainda vivos.
+        * ``pane``: apenas um painel split fechou — a folha é removida da
+          árvore da aba e o split colapsa se restar apenas a raiz.
+        """
         if self._closing:
             return
+
+        # Saída natural do shell raiz de uma aba extra: fecha a aba completa.
+        if kind == "tab-root" or (
+            kind is None
+            and tab_id is not None
+            and (tab := self.tab_manager.get(tab_id)) is not None
+            and token == tab.root_token
+        ):
+            owner_tab_id = tab_id
+            if owner_tab_id is None:
+                owner_tab_id = self.tab_manager.tab_id_for_root(token)
+            if owner_tab_id is not None:
+                self._perform_close_tab(owner_tab_id)
+            return
+
         page = self._pages.pop(token, None)
         self._panels.pop(token, None)
 
@@ -927,35 +984,67 @@ class MainWindow(Gtk.Window):
 
         if parent_token is None:
             return
-        workspace = self._workspaces.get(parent_token)
+
+        # A árvore correta é a da aba dona do painel (não necessariamente a
+        # da aba âncora da sessão).
+        root_key = parent_token
+        owner_tab = self.tab_manager.get(tab_id) if tab_id else None
+        if owner_tab is not None:
+            root_key = owner_tab.root_token
+
+        workspace = self._workspaces.get(root_key)
         if workspace is None:
             return
 
         collapsed = workspace.close_leaf(token)
         if collapsed:
-            # Único painel restante é o primário: devolve sua página ao Stack.
-            primary_page = self._pages.get(parent_token)
-            if primary_page is not None:
-                parent = primary_page.get_parent()
+            # Único terminal restante é a raiz da aba: devolve sua página ao
+            # Stack e destrói o SplitView (a aba permanece).
+            root_page = self._pages.get(root_key)
+            if root_page is not None:
+                parent = root_page.get_parent()
                 if parent is not None:
-                    parent.remove(primary_page)
+                    parent.remove(root_page)
             if workspace.get_parent() is self.split_stack:
                 self.split_stack.remove(workspace)
             workspace.destroy()
-            self._workspaces.pop(parent_token, None)
+            self._workspaces.pop(root_key, None)
 
-            if self.manager.active is not None and self.manager.active.token == parent_token:
+            active_session = self.manager.active
+            active_tab = (
+                self.tab_manager.active_tab(active_session.token)
+                if active_session is not None
+                else None
+            )
+            if (
+                active_session is not None
+                and active_session.token == parent_token
+                and active_tab is not None
+                and active_tab.root_token == root_key
+            ):
                 self._split_mode = False
                 self._active_panel_token = None
                 self.split_stack.hide()
                 self.stack.show()
-                if primary_page is not None:
-                    if self.stack.get_child_by_name(parent_token) is None:
-                        self.stack.add_named(primary_page, parent_token)
-                    self.stack.set_visible_child(primary_page)
-                    primary_page.focus_terminal()
-        elif self.manager.active is not None and self.manager.active.token == parent_token:
-            self._present_workspace(parent_token)
+                if root_page is not None:
+                    if self.stack.get_child_by_name(root_key) is None:
+                        self.stack.add_named(root_page, root_key)
+                    self.stack.set_visible_child(root_page)
+                    root_page.focus_terminal()
+        else:
+            active_session = self.manager.active
+            active_tab = (
+                self.tab_manager.active_tab(active_session.token)
+                if active_session is not None
+                else None
+            )
+            if (
+                active_session is not None
+                and active_session.token == parent_token
+                and active_tab is not None
+                and active_tab.root_token == root_key
+            ):
+                self._present_workspace(root_key)
 
     def request_close_active(self) -> None:
         self.request_close_session(self.manager.active)

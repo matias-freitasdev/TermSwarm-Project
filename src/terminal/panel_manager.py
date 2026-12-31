@@ -68,9 +68,9 @@ class PanelManager:
         self._kind: dict[str, str] = {}
         self._tab_id: dict[str, str | None] = {}
 
-        # Callback opcional: (panel_token, parent_token) -> None, chamado
-        # depois que a sessão do painel foi encerrada e descartada.
-        self.on_panel_closed: Optional[Callable[[str, Optional[str]], None]] = None
+        # Callback opcional: (token, parent_token, tab_id, kind) -> None,
+        # chamado depois que o terminal auxiliar foi encerrado e descartado.
+        self.on_panel_closed: Optional[Callable[..., None]] = None
 
     # ------------------------------------------------------------- consulta
     def is_panel(self, token: Optional[str]) -> bool:
@@ -224,6 +224,8 @@ class PanelManager:
     ) -> None:
         """Encerra o processo do painel split e notifica a UI para colapso."""
         parent_token = self._parent.get(token)
+        tab_id = self._tab_id.get(token)
+        kind = self._kind.get(token)
 
         def after() -> None:
             if done is not None:
@@ -233,7 +235,7 @@ class PanelManager:
                     log.exception("Erro no callback de fechamento do painel")
             if self.on_panel_closed is not None:
                 try:
-                    self.on_panel_closed(token, parent_token)
+                    self.on_panel_closed(token, parent_token, tab_id, kind)
                 except Exception:  # pragma: no cover - proteção do laço
                     log.exception("Erro ao notificar painel fechado")
 
