@@ -77,6 +77,8 @@ cp -a "$ROOT/src" "$STAGE/usr/lib/termswarm/src"
 cp -a "$ROOT/assets" "$STAGE/usr/lib/termswarm/assets"
 find "$STAGE/usr/lib/termswarm" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$STAGE/usr/lib/termswarm" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+# Nunca empacotar backups de editor/arquivos temporários do repositório.
+find "$STAGE/usr/lib/termswarm" -type f \( -name '*.bak' -o -name '*~' -o -name '*.orig' \) -delete
 
 # Ícones do tema hicolor (PNGs gerados da logo).
 cp -a "$ROOT/packaging/hicolor/." "$STAGE/usr/share/icons/hicolor/"
