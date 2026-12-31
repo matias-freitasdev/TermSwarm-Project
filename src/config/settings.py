@@ -28,6 +28,11 @@ DEFAULT_SCROLLBACK_LINES = 10_000
 DEFAULT_WINDOW_WIDTH = 1120
 DEFAULT_WINDOW_HEIGHT = 720
 
+# Temas visuais (ids espelhados em config/themes.py; mantido aqui para
+# validacao sem acoplar o modulo de persistencia a paletas).
+DEFAULT_THEME_NAME = "default"
+THEME_NAMES = ("default", "galaxy", "forest", "graphite")
+
 
 def clamp(value: int, low: int, high: int) -> int:
     """Limita ``value`` ao intervalo ``[low, high]``."""
@@ -77,9 +82,11 @@ class Settings:
     window_maximized: bool = False
     dont_show_close_confirmation: bool = False
     confirm_terminal_deletion: bool = True
+    theme_name: str = DEFAULT_THEME_NAME
 
     def normalized(self) -> "Settings":
         """Retorna uma cópia com todos os valores dentro das faixas válidas."""
+        theme_name = self.theme_name if self.theme_name in THEME_NAMES else DEFAULT_THEME_NAME
         return Settings(
             sidebar_width=clamp(int(self.sidebar_width), MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH),
             font_family=_as_font_family(self.font_family, DEFAULT_FONT_FAMILY),
@@ -96,6 +103,7 @@ class Settings:
             window_maximized=bool(self.window_maximized),
             dont_show_close_confirmation=self.dont_show_close_confirmation,
             confirm_terminal_deletion=self.confirm_terminal_deletion,
+            theme_name=theme_name,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -140,6 +148,12 @@ class Settings:
             window_maximized=_as_bool(data.get("window_maximized"), defaults.window_maximized),
             dont_show_close_confirmation=_as_bool(data.get("dont_show_close_confirmation"), defaults.dont_show_close_confirmation),
             confirm_terminal_deletion=_as_bool(data.get("confirm_terminal_deletion"), defaults.confirm_terminal_deletion),
+            theme_name=(
+                data.get("theme_name")
+                if isinstance(data.get("theme_name"), str)
+                and data.get("theme_name") in THEME_NAMES
+                else defaults.theme_name
+            ),
         )
 
 

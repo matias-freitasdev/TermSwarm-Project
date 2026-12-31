@@ -1,15 +1,157 @@
-"""Preferências do TermSwarm."""
+"""Preferências do TermSwarm: tema visual e confirmação de fechamento."""
 
 from __future__ import annotations
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gtk  # noqa: E402
 
 from config.settings import get_setting, set_setting  # noqa: E402
+from config.themes import THEME_ORDER, THEMES, normalize_theme_id  # noqa: E402
+
+
+def _hex_rgb(color: str) -> tuple[float, float, float]:
+    color = color.lstrip("#")
+    if len(color) == 3:
+        color = "".join(ch * 2 for ch in color)
+    try:
+        return (
+            int(color[0:2], 16) / 255.0,
+            int(color[2:4], 16) / 255.0,
+            int(color[4:6], 16) / 255.0,
+        )
+    except ValueError:
+        return (0.5, 0.5, 0.5)
+
+
+def _rounded_rect(cr, x, y, w, h, r) -> None:
+    r = min(r, w / 2.0, h / 2.0)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -1.5708, 0.0)
+    cr.arc(x + w - r, y + h - r, r, 0.0, 1.5708)
+    cr.arc(x + r, y + h - r, r, 1.5708, 3.14159)
+    cr.arc(x + r, y + r, r, 3.14159, 4.71239)
+    cr.close_path()
+
+
+def _build_theme_preview(theme_id: str) -> Gtk.DrawingArea:
+    """Mini-prévia vetorial com as cores reais do tema."""
+    theme = THEMES[theme_id]
+    bg, sidebar, accent = theme.preview
+    area = Gtk.DrawingArea()
+    area.set_size_request(74, 46)
+    area.set_hexpand(False)
+
+    def on_draw(_widget, cr) -> bool:
+        alloc = _widget.get_allocation()
+        w, h = float(alloc.width), float(alloc.height)
+        radius = 7.0
+
+        # Fundo principal.
+        cr.set_source_rgb(*_hex_rgb(bg))
+        _rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius)
+        cr.fill_preserve()
+        cr.set_line_width(1.0)
+        cr.set_source_rgba(1, 1, 1, 0.14)
+        cr.stroke()
+
+        # Faixa da sidebar (recortada ao raio do card).
+        cr.save()
+        _rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius)
+        cr.clip()
+        sidebar_w = max(14.0, w * 0.26)
+        cr.set_source_rgb(*_hex_rgb(sidebar))
+        cr.rectangle(0, 0, sidebar_w, h)
+        cr.fill()
+
+        # Ponto indicador de sessão na sidebar.
+        cr.set_source_rgb(*_hex_rgb(accent))
+        cr.arc(sidebar_w / 2.0, h * 0.30, 2.4, 0, 6.2832)
+        cr.fill()
+
+        # Linhas de conteúdo no terminal (uma em destaque).
+        line_x = sidebar_w + 7.0
+        cr.set_source_rgb(*_hex_rgb(accent))
+        _rounded_rect(cr, line_x, h * 0.24, w * 0.34, 3.2, 1.6)
+        cr.fill()
+        cr.set_source_rgba(1, 1, 1, 0.30)
+        _rounded_rect(cr, line_x, h * 0.46, w * 0.52, 2.4, 1.2)
+        cr.fill()
+        _rounded_rect(cr, line_x, h * 0.62, w * 0.42, 2.4, 1.2)
+        cr.fill()
+        cr.restore()
+        return False
+
+    area.connect("draw", on_draw)
+    return area
+
+
+def _build_theme_section(parent: Gtk.Window) -> Gtk.Widget:
+    """Seção "Aparência / Tema" com quatro cards de prévia."""
+    section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+    title = Gtk.Label(label="Aparência", xalign=0.0)
+    title.get_style_context().add_class("dialog-title")
+    section.pack_start(title, False, False, 0)
+
+    subtitle = Gtk.Label(
+        label="Escolha o tema de toda a interface. A troca é aplicada na hora.",
+        xalign=0.0,
+    )
+    subtitle.get_style_context().add_class("dialog-body")
+    subtitle.set_line_wrap(True)
+    section.pack_start(subtitle, False, False, 0)
+
+    current = normalize_theme_id(getattr(getattr(parent, "settings", None), "theme_name", None) or get_setting("theme_name", "default"))
+
+    cards: dict[str, tuple[Gtk.Button, Gtk.Label]] = {}
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    row.set_homogeneous(True)
+
+    def refresh() -> None:
+        for theme_id, (button, label) in cards.items():
+            selected = theme_id == current
+            context = button.get_style_context()
+            if selected:
+                context.add_class("theme-card-selected")
+            else:
+                context.remove_class("theme-card-selected")
+            label.set_text(("✓ " if selected else "") + THEMES[theme_id].label)
+
+    for theme_id in THEME_ORDER:
+        card = Gtk.Button()
+        card.set_relief(Gtk.ReliefStyle.NONE)
+        card.set_can_focus(True)
+        card.get_style_context().add_class("theme-card")
+        card.set_tooltip_text(f"Tema {THEMES[theme_id].label}")
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        inner.set_border_width(5)
+        preview = _build_theme_preview(theme_id)
+        label = Gtk.Label(label=THEMES[theme_id].label)
+        label.get_style_context().add_class("theme-card-label")
+        inner.pack_start(preview, False, False, 0)
+        inner.pack_start(label, False, False, 0)
+        card.add(inner)
+
+        def on_click(_button, tid=theme_id) -> None:
+            nonlocal current
+            current = tid
+            if hasattr(parent, "apply_theme"):
+                parent.apply_theme(tid)
+            else:
+                set_setting("theme_name", tid)
+            refresh()
+
+        card.connect("clicked", on_click)
+        cards[theme_id] = (card, label)
+        row.pack_start(card, True, True, 0)
+
+    section.pack_start(row, False, False, 0)
+    refresh()
+    return section
 
 
 def show_preferences(parent: Gtk.Window) -> None:
@@ -20,29 +162,33 @@ def show_preferences(parent: Gtk.Window) -> None:
         modal=True,
         destroy_with_parent=True,
     )
-    dialog.set_default_size(400, -1)
+    dialog.set_default_size(470, -1)
     dialog.set_resizable(False)
     dialog.get_style_context().add_class("confirm-dialog")
 
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    box.set_border_width(16)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+    box.set_border_width(18)
     box.get_style_context().add_class("dialog-content")
     dialog.get_content_area().pack_start(box, True, True, 0)
 
-    # Switch: Confirmar antes de encerrar terminal
+    # ----- Aparência / temas
+    box.pack_start(_build_theme_section(parent), False, False, 0)
+
+    separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+    separator.get_style_context().add_class("preferences-separator")
+    box.pack_start(separator, False, False, 2)
+
+    # ----- Confirmação antes de encerrar terminal
     switch_label = Gtk.Label(label="Confirmar antes de encerrar terminal")
     switch_label.get_style_context().add_class("dialog-title")
-    box.pack_start(switch_label, False, False, 8)
+    box.pack_start(switch_label, False, False, 0)
 
     switch = Gtk.Switch()
     switch.get_style_context().add_class("switch")
-    
-    # Load current setting
+
     current_value = get_setting("confirm_terminal_deletion", True)
     switch.set_active(current_value)
-    box.pack_start(switch, False, False, 8)
 
-    # Description
     desc = Gtk.Label(
         label=(
             "Quando ativado, exibe um diálogo de confirmação antes de encerrar "
@@ -52,8 +198,22 @@ def show_preferences(parent: Gtk.Window) -> None:
     )
     desc.get_style_context().add_class("dialog-body")
     desc.set_line_wrap(True)
-    desc.set_max_width_chars(38)
-    box.pack_start(desc, False, False, 12)
+    desc.set_max_width_chars(46)
+    box.pack_start(desc, False, False, 0)
+
+    switch_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    switch_row.pack_start(switch, False, False, 0)
+    switch_hint = Gtk.Label(
+        label="Ativado" if current_value else "Desativado", xalign=0.0
+    )
+    switch_hint.get_style_context().add_class("dialog-body")
+    switch_row.pack_start(switch_hint, False, False, 0)
+    box.pack_start(switch_row, False, False, 0)
+
+    def on_switch_notify(_switch, _pspec) -> None:
+        switch_hint.set_text("Ativado" if switch.get_active() else "Desativado")
+
+    switch.connect("notify::active", on_switch_notify)
 
     # Botões
     buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -66,10 +226,12 @@ def show_preferences(parent: Gtk.Window) -> None:
 
     apply_button = Gtk.Button(label="Aplicar")
     apply_button.get_style_context().add_class("dialog-btn")
-    apply_button.connect("clicked", lambda *_: (
-        set_setting("confirm_terminal_deletion", switch.get_active()),
+
+    def on_apply(_button) -> None:
+        set_setting("confirm_terminal_deletion", switch.get_active())
         dialog.response(Gtk.ResponseType.CLOSE)
-    ))
+
+    apply_button.connect("clicked", on_apply)
 
     buttons.pack_start(cancel_button, False, False, 0)
     buttons.pack_start(apply_button, False, False, 0)
@@ -79,6 +241,6 @@ def show_preferences(parent: Gtk.Window) -> None:
     apply_button.grab_default()
     apply_button.grab_focus()
     try:
-        response = dialog.run()
+        dialog.run()
     finally:
         dialog.destroy()

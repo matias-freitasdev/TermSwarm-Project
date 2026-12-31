@@ -11,6 +11,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+from config.themes import normalize_theme_id  # noqa: E402
 from config.settings import (  # noqa: E402
     DEFAULT_FONT_SIZE,
     MAX_FONT_SIZE,
@@ -44,6 +45,7 @@ from ui.sidebar import Sidebar  # noqa: E402
 from ui.split_view import SplitView  # noqa: E402
 from ui.tab_strip import TabStrip  # noqa: E402
 from ui.terminal_view import TerminalPage  # noqa: E402
+from ui.theme import apply_theme as apply_gtk_theme  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -1110,6 +1112,53 @@ class MainWindow(Gtk.Window):
         if session not in self.manager.sessions:
             return
         self.manager.close_session(session)
+
+    # ================================================================ temas
+    def apply_theme(self, theme_name: str) -> bool:
+        """Alterna o tema visual ao vivo e persiste a preferência.
+
+        Atualiza o provider CSS global e recolore todos os terminais VTE
+        existentes (principais, raízes de abas e painéis split).  Não altera
+        processos, sessões ou qualquer estado funcional.
+        """
+        if self._closing:
+            return False
+        theme_id = normalize_theme_id(theme_name)
+        self.settings.theme_name = theme_id
+        try:
+            self.storage.save(self.settings)
+        except Exception:  # pragma: no cover - persistência não pode travar a UI
+            log.debug("Falha ao persistir tema %s", theme_id, exc_info=True)
+
+        apply_gtk_theme(theme_id)
+
+        for session in list(self.manager.sessions):
+            try:
+                session.apply_theme_colors(theme_id)
+            except Exception:  # pragma: no cover - proteção do laço
+                log.debug("Falha ao recolorir sessão %s", session.token, exc_info=True)
+        if self.panel_manager is not None:
+            for token in self.panel_manager.all_tokens():
+                panel = self.panel_manager.get(token)
+                if panel is not None:
+                    try:
+                        panel.apply_theme_colors(theme_id)
+                    except Exception:  # pragma: no cover
+                        log.debug("Falha ao recolorir painel %s", token, exc_info=True)
+
+        # Widgets Cairo da sidebar (ponto de atividade, barra de quota) não
+        # recebem cor via CSS; forçamos redesenho com as novas cores do tema.
+        self._queue_draw_deep(self.sidebar)
+        return True
+
+    @staticmethod
+    def _queue_draw_deep(widget) -> None:
+        try:
+            widget.queue_draw()
+        except Exception:  # pragma: no cover
+            return
+        for child in getattr(widget, "get_children", lambda: [])():
+            MainWindow._queue_draw_deep(child)
 
     # =========================================================== preferências
     def change_font_size(self, delta: int) -> None:
