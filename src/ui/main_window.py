@@ -31,6 +31,7 @@ from paths import APP_LOGO, ICONS_DIR  # noqa: E402
 from terminal.panel_manager import PanelManager  # noqa: E402
 from terminal.process_manager import ProcessManager  # noqa: E402
 from terminal.session_manager import SessionManager  # noqa: E402
+from terminal.tab_manager import TabManager  # noqa: E402
 from terminal.shell_integration import (  # noqa: E402
     ShellIntegration,
     detect_user_shell,
@@ -41,6 +42,7 @@ from ui.pane_tree import HORIZONTAL as PANE_HORIZONTAL  # noqa: E402
 from ui.pane_tree import VERTICAL as PANE_VERTICAL  # noqa: E402
 from ui.sidebar import Sidebar  # noqa: E402
 from ui.split_view import SplitView  # noqa: E402
+from ui.tab_strip import TabStrip  # noqa: E402
 from ui.terminal_view import TerminalPage  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -89,6 +91,10 @@ class MainWindow(Gtk.Window):
         # Um SplitView (árvore recursiva de Gtk.Paned) por sessão principal
         # que possui painéis divididos.
         self._workspaces: dict[str, SplitView] = {}
+        # Abas internas (Etapa 2): estado puro e páginas-raiz de abas extras.
+        self.tab_manager = TabManager()
+        self._tab_pages: dict[str, TerminalPage] = {}
+        self.tab_strip: TabStrip | None = None
         self.panel_manager: PanelManager | None = None
         self._shutdown_finished = False
         self._sidebar_collapsed = False
@@ -268,6 +274,18 @@ class MainWindow(Gtk.Window):
         self.terminal_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.terminal_area.get_style_context().add_class("terminal-area")
 
+        # Faixa de abas internas da sessão ativa (Etapa 2). Compartilhada:
+        # seu conteúdo é o estado do TabManager para a sessão ativa.
+        self.tab_strip = TabStrip(
+            on_select=self._on_tab_selected,
+            on_close=self._on_tab_close_requested,
+            on_new=self.new_tab,
+            on_rename=self._on_tab_rename,
+        )
+        self.tab_strip.set_no_show_all(True)
+        self.tab_strip.hide()
+        self.terminal_area.pack_start(self.tab_strip, False, False, 0)
+
         # Visão padrão: uma página por sessão (comportamento original).
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
@@ -346,25 +364,50 @@ class MainWindow(Gtk.Window):
         self.stack.add_named(page, session.token)
         page.show_all()
         self.sidebar.add_session(session)
+        # A primeira aba da sessão é a âncora (reaproveita o terminal principal).
+        self.tab_manager.register_anchor(session.token, session.token, session.name)
+        self._refresh_tab_strip()
 
     def _on_session_removed(self, manager, session) -> None:
         self.sidebar.remove_session(session)
 
-        # Encerra e remove os painéis split que pertenciam a esta sessão.
+        # Estado das abas internas desta sessão (a âncora tem o mesmo token
+        # da sessão; abas extras possuem terminais-raiz auxiliares).
+        tab_root_tokens = {
+            tab.root_token
+            for tab in self.tab_manager.tabs_for(session.token)
+            if not tab.is_anchor
+        }
+        self.tab_manager.close_session(session.token)
+        for root_token in tab_root_tokens:
+            self._tab_pages.pop(root_token, None)
+
+        # Encerra e remove os terminais auxiliares (painéis split E raízes de
+        # abas extras) que pertenciam a esta sessão.
         panel_tokens: list[str] = []
         if self.panel_manager is not None:
             panel_tokens = self.panel_manager.panels_for(session.token)
-            # O encerramento dos processos é assíncrono; os widgets são
-            # destruídos abaixo junto com o workspace.
+            # O encerramento dos processos é assíncrono; os widgets dos
+            # painéis split são destruídos junto com o workspace abaixo.
             self.panel_manager.close_group(session.token)
         workspace = self._workspaces.pop(session.token, None)
 
-        for panel_token in panel_tokens:
-            panel_page = self._pages.pop(panel_token, None)
-            self._panels.pop(panel_token, None)
-            if panel_page is not None and workspace is None:
+        for aux_token in panel_tokens:
+            aux_page = self._pages.pop(aux_token, None)
+            self._panels.pop(aux_token, None)
+            if aux_page is None:
+                continue
+            if aux_token in tab_root_tokens:
+                # Raiz de aba extra vive no Stack global, não no workspace.
+                parent = aux_page.get_parent()
+                if parent is not None:
+                    parent.remove(aux_page)
+                aux_page.destroy()
+            elif workspace is None:
                 # Sem workspace (caso defensivo): destrói a página diretamente.
-                panel_page.destroy()
+                aux_page.destroy()
+            # Páginas de painel split (demais) são filhas do workspace e
+            # destruídas por workspace.destroy().
 
         page = self._pages.pop(session.token, None)
         if page is not None:
@@ -385,6 +428,7 @@ class MainWindow(Gtk.Window):
         # fique apontando para um workspace destruído.
         if self._active_panel_token in panel_tokens:
             self._active_panel_token = None
+        self._refresh_tab_strip()
 
     def _on_active_changed(self, manager, session) -> None:
         if session is None:
@@ -394,6 +438,7 @@ class MainWindow(Gtk.Window):
             self._active_panel_token = None
             self.split_stack.hide()
             self.stack.show()
+            self._refresh_tab_strip()
             # A janela permanece aberta após o fechamento da última sessão,
             # permitindo ao usuário criar uma nova sessão.
             return
@@ -403,8 +448,26 @@ class MainWindow(Gtk.Window):
         self._focus_active_terminal()
 
     def _present_session(self, session) -> None:
-        """Alterna entre a visão em Stack (painel único) e o SplitView."""
-        workspace = self._workspaces.get(session.token)
+        """Exibe a aba ativa da sessão (terminal único ou SplitView)."""
+        self._refresh_tab_strip()
+        tab = self.tab_manager.active_tab(session.token)
+        if tab is None:
+            # Defensivo: a âncora é registrada em _on_session_added.
+            tab = self.tab_manager.register_anchor(
+                session.token, session.token, session.name
+            )
+        self._present_tab(session, tab)
+
+    def _present_tab(self, session, tab) -> None:
+        """Alterna o conteúdo da área entre Stack e SplitView da aba ativa.
+
+        Nesta etapa (2.2), apenas a aba âncora hospeda a árvore de split da
+        Etapa 1; abas extras são terminais únicos.  A Etapa 2.3 estende o
+        SplitView para uma árvore independente por aba.
+        """
+        is_anchor = bool(tab is not None and tab.is_anchor)
+        workspace = self._workspaces.get(session.token) if is_anchor else None
+
         if workspace is not None and workspace.has_aux_panels():
             self.stack.hide()
             self.split_stack.show()
@@ -418,14 +481,175 @@ class MainWindow(Gtk.Window):
             self.stack.show()
             self._split_mode = False
             self._active_panel_token = None
-            page = self._pages.get(session.token)
+            root_token = tab.root_token if tab is not None else session.token
+            page = self._pages.get(root_token)
             if page is not None:
                 if page.get_parent() is not self.stack:
-                    # A página primária pode ter ficado fora do Stack após o
-                    # colapso de um workspace; garante a reinserção.
-                    if self.stack.get_child_by_name(session.token) is None:
-                        self.stack.add_named(page, session.token)
+                    # A página pode ter sido movida por um workspace; garante
+                    # a reinserção no Stack ao voltar para terminal único.
+                    if self.stack.get_child_by_name(root_token) is None:
+                        self.stack.add_named(page, root_token)
                 self.stack.set_visible_child(page)
+
+    # ============================================================ abas internas
+    def _refresh_tab_strip(self) -> None:
+        if self.tab_strip is None:
+            return
+        session = self.manager.active if hasattr(self, "manager") else None
+        if session is None or self._closing:
+            self.tab_strip.hide()
+            return
+        tabs = self.tab_manager.tabs_for(session.token)
+        if not tabs:
+            self.tab_strip.hide()
+            return
+        self.tab_strip.set_tabs(
+            tabs, self.tab_manager.active_tab_id(session.token)
+        )
+        self.tab_strip.show()
+
+    def new_tab(self) -> None:
+        """Cria uma aba interna (terminal independente) na sessão ativa."""
+        if self._closing or self.manager.shutting_down:
+            return
+        session = self.manager.active
+        if session is None or self.panel_manager is None:
+            return
+
+        # Cria o terminal-raiz independente (processo real) e só então
+        # registra a aba no modelo puro; o vínculo tab_id é feito em seguida.
+        terminal = self.panel_manager.create_tab_root(
+            session, tab_id=None, title="Nova aba"
+        )
+        page = TerminalPage(terminal, self)
+        self._pages[terminal.token] = page
+        self.stack.add_named(page, terminal.token)
+        page.show_all()
+
+        tab = self.tab_manager.create_tab(
+            session.token, terminal.token, title=None
+        )
+        self.panel_manager.set_tab_id(terminal.token, tab.id)
+        self._tab_pages[tab.id] = page
+
+        self._refresh_tab_strip()
+        self._present_tab(session, tab)
+        GLib.idle_add(page.focus_terminal)
+
+    def _on_tab_selected(self, tab_id: str) -> None:
+        tab = self.tab_manager.get(tab_id)
+        if tab is None or self._closing:
+            return
+        session = next(
+            (s for s in self.manager.sessions if s.token == tab.session_token),
+            None,
+        )
+        if session is None:
+            return
+
+        if self.manager.active is None or self.manager.active.token != session.token:
+            # Define a aba antes de trocar a sessão para que _present_session
+            # já encontre a aba correta.
+            self.tab_manager.set_active(tab_id)
+            self.manager.set_active(session)  # emite active-changed
+        else:
+            self.tab_manager.set_active(tab_id)
+            self._present_tab(session, tab)
+            self._refresh_tab_strip()
+            self._focus_active_terminal()
+
+    def _on_tab_rename(self, tab_id: str, title: str) -> None:
+        try:
+            self.tab_manager.rename(tab_id, title)
+        except (KeyError, ValueError):
+            log.debug("Renomeação de aba ignorada: %s", tab_id, exc_info=True)
+        self._refresh_tab_strip()
+
+    def _on_tab_close_requested(self, tab_id: str) -> None:
+        tab = self.tab_manager.get(tab_id)
+        if tab is None or tab.is_anchor or self._closing:
+            return
+        terminal = (
+            self.panel_manager.get(tab.root_token)
+            if self.panel_manager is not None
+            else None
+        )
+        # Reaproveita a confirmação existente (respeita as preferências).
+        if terminal is not None and not confirm_close_session(self, terminal):
+            return
+        self._perform_close_tab(tab_id)
+
+    def _perform_close_tab(self, tab_id: str) -> None:
+        tab = self.tab_manager.get(tab_id)
+        if tab is None or tab.is_anchor:
+            return
+        session = next(
+            (s for s in self.manager.sessions if s.token == tab.session_token),
+            None,
+        )
+
+        # Remove o estado da aba e ativa a vizinha.
+        closed = self.tab_manager.close_tab(tab_id)
+        page = self._tab_pages.pop(tab_id, None)
+        if page is None:
+            page = self._pages.pop(closed.root_token, None)
+        else:
+            self._pages.pop(closed.root_token, None)
+
+        # Encerra o terminal-raiz e quaisquer painéis da aba (2.3).
+        if self.panel_manager is not None:
+            self.panel_manager.close_tab(tab_id)
+
+        if page is not None:
+            parent = page.get_parent()
+            if parent is not None:
+                parent.remove(page)
+            page.destroy()
+
+        if session is not None:
+            neighbor = self.tab_manager.active_tab(session.token)
+            self._refresh_tab_strip()
+            self._present_tab(session, neighbor)
+            self._focus_active_terminal()
+
+    def _close_active_tab(self) -> None:
+        session = self.manager.active
+        if session is None:
+            return
+        tab = self.tab_manager.active_tab(session.token)
+        if tab is not None and not tab.is_anchor:
+            self._on_tab_close_requested(tab.id)
+
+    def _cycle_active_tab(self, delta: int) -> None:
+        session = self.manager.active
+        if session is None:
+            return
+        if delta > 0:
+            tab = self.tab_manager.select_next(session.token)
+        else:
+            tab = self.tab_manager.select_previous(session.token)
+        if tab is not None:
+            self._on_tab_selected(tab.id)
+
+    def _rename_active_tab(self) -> None:
+        session = self.manager.active
+        if session is None or self.tab_strip is None:
+            return
+        tab = self.tab_manager.active_tab(session.token)
+        if tab is not None:
+            self.tab_strip.start_rename(tab.id)
+
+    def can_split_session(self, session) -> bool:
+        """Split da Etapa 1 vale para terminal principal e painéis split.
+
+        Raízes de abas extras só passam a ter árvore de painéis própria na
+        Etapa 2.3; até lá, a ação é desabilitada nessas páginas.
+        """
+        if session is None or self.panel_manager is None:
+            return False
+        if any(s.token == session.token for s in self.manager.sessions):
+            return True
+        return self.panel_manager.kind_of(session.token) == "pane"
 
     def _close_if_empty(self) -> bool:
         if not self._closing and not self.manager.sessions and not self.manager.shutting_down:
@@ -515,9 +739,13 @@ class MainWindow(Gtk.Window):
             page.focus_terminal()
 
     def _active_workspace(self) -> SplitView | None:
-        """Workspace split da sessão principal ativa (se houver painéis)."""
+        """Workspace split da aba âncora ativa (se houver painéis)."""
         session = self.manager.active
         if session is None:
+            return None
+        tab = self.tab_manager.active_tab(session.token)
+        if tab is not None and not tab.is_anchor:
+            # Abas extras ainda não têm árvore de painéis própria (Etapa 2.3).
             return None
         workspace = self._workspaces.get(session.token)
         if workspace is not None and workspace.has_aux_panels():
@@ -525,7 +753,7 @@ class MainWindow(Gtk.Window):
         return None
 
     def _active_terminal_page(self) -> TerminalPage | None:
-        """Página com foco real: o painel ativo no split, ou a sessão ativa."""
+        """Página com foco real: painel do split, aba ativa ou sessão."""
         workspace = self._active_workspace()
         if workspace is not None:
             token = workspace.active_token or self._active_panel_token
@@ -533,7 +761,11 @@ class MainWindow(Gtk.Window):
             if page is not None:
                 return page
         session = self.manager.active
-        return self._pages.get(session.token) if session is not None else None
+        if session is None:
+            return None
+        tab = self.tab_manager.active_tab(session.token)
+        root_token = tab.root_token if tab is not None else session.token
+        return self._pages.get(root_token) or self._pages.get(session.token)
 
     def copy_active(self) -> None:
         page = self._active_terminal_page()
@@ -616,7 +848,13 @@ class MainWindow(Gtk.Window):
             return
 
         target_token = session.token
-        if self.panel_manager.is_panel(target_token):
+        kind = self.panel_manager.kind_of(target_token)
+        if kind == "tab-root":
+            # Árvores de painéis independentes por aba chegam na Etapa 2.3.
+            # Evita inserir uma raiz de aba como folha da árvore da âncora.
+            log.debug("Split em aba extra ainda não suportado (Etapa 2.3)")
+            return
+        if kind == "pane":
             parent_token = self.panel_manager.parent_of(target_token)
         else:
             parent_token = target_token
@@ -639,7 +877,11 @@ class MainWindow(Gtk.Window):
             self._workspaces[parent_token] = workspace
             self.split_stack.add_named(workspace, parent_token)
 
-        panel_session = self.panel_manager.create_panel(main_session)
+        anchor_tab = self.tab_manager.active_tab(parent_token)
+        tab_id = anchor_tab.id if anchor_tab is not None and anchor_tab.is_anchor else None
+        panel_session = self.panel_manager.create_panel(
+            main_session, tab_id=tab_id
+        )
         panel_page = TerminalPage(panel_session, self)
         self._pages[panel_session.token] = panel_page
         self._panels[panel_session.token] = panel_page
@@ -913,6 +1155,24 @@ class MainWindow(Gtk.Window):
             return True
         if shift and keyval in (Gdk.KEY_K, Gdk.KEY_k):
             self.focus_previous_panel()
+            return True
+        # ----- Abas internas (Etapa 2.2) -----
+        # N = nova aba; PageUp/PageDown = aba anterior/próxima;
+        # F4 = fechar aba; R = renomear aba.
+        if shift and keyval in (Gdk.KEY_N, Gdk.KEY_n):
+            self.new_tab()
+            return True
+        if shift and keyval == Gdk.KEY_F4:
+            self._close_active_tab()
+            return True
+        if shift and keyval in (Gdk.KEY_R, Gdk.KEY_r):
+            self._rename_active_tab()
+            return True
+        if not shift and keyval == Gdk.KEY_Page_Up:
+            self._cycle_active_tab(-1)
+            return True
+        if not shift and keyval == Gdk.KEY_Page_Down:
+            self._cycle_active_tab(1)
             return True
         if not shift and keyval == Gdk.KEY_Tab:
             self.manager.select_next()
