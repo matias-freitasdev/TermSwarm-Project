@@ -21,6 +21,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, GLib, GObject, Pango, Vte  # noqa: E402
 
 from config.settings import Settings  # noqa: E402
+from config.themes import get_theme  # noqa: E402
 from terminal.cwd_tracker import parse_osc7_uri  # noqa: E402
 from terminal.process_manager import (  # noqa: E402
     ProcessManager,
@@ -149,15 +150,23 @@ class TerminalSession(GObject.GObject):
         terminal.set_rewrap_on_resize(True)
         terminal.set_input_enabled(True)
         terminal.set_bold_is_bright(False)
+        # As cores sao aplicadas em apply_settings() a partir do tema salvo.
+
+    def apply_theme_colors(self, theme_name: str | None = None) -> None:
+        """Aplica ao VTE as cores de fundo, texto, cursor, seleção e paleta ANSI."""
+        if theme_name is None:
+            theme_name = getattr(getattr(self, "_settings", None), "theme_name", None)
+        colors = get_theme(theme_name).terminal
+        terminal = self.terminal
         terminal.set_colors(
-            _rgba(TERMINAL_FOREGROUND),
-            _rgba(TERMINAL_BACKGROUND),
-            [_rgba(color) for color in TERMINAL_PALETTE],
+            _rgba(colors.foreground),
+            _rgba(colors.background),
+            [_rgba(color) for color in colors.palette],
         )
-        terminal.set_color_cursor(_rgba(TERMINAL_CURSOR))
-        terminal.set_color_cursor_foreground(_rgba(TERMINAL_CURSOR_TEXT))
-        terminal.set_color_highlight(_rgba(TERMINAL_HIGHLIGHT_BG))
-        terminal.set_color_highlight_foreground(_rgba(TERMINAL_HIGHLIGHT_FG))
+        terminal.set_color_cursor(_rgba(colors.cursor))
+        terminal.set_color_cursor_foreground(_rgba(colors.cursor_text))
+        terminal.set_color_highlight(_rgba(colors.highlight_background))
+        terminal.set_color_highlight_foreground(_rgba(colors.highlight_foreground))
 
     def _connect_terminal_signals(self) -> None:
         self._handler_ids = [
@@ -169,12 +178,14 @@ class TerminalSession(GObject.GObject):
         ]
 
     def apply_settings(self, settings: Settings) -> None:
-        """Aplica fonte e histórico de rolagem (pode ser chamado a qualquer momento)."""
+        """Aplica fonte, histórico e cores do tema (pode ser chamado a qualquer momento)."""
+        self._settings = settings
         description = Pango.FontDescription()
         description.set_family(settings.font_family)
         description.set_size(int(settings.font_size) * Pango.SCALE)
         self.terminal.set_font(description)
         self.terminal.set_scrollback_lines(int(settings.scrollback_lines))
+        self.apply_theme_colors(settings.theme_name)
 
     # ---------------------------------------------------------------- spawn
     def start(self) -> None:

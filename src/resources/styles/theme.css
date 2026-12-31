@@ -4,27 +4,27 @@
 
 /* ---------------------------------------------------------------- Janela */
 window.termswarm-window {
-  background-color: #0d0d12;
-  color: #e8e6f0;
+  background-color: @bg_app;
+  color: @text_primary;
 }
 
 /* ------------------------------------------------------------- Header bar */
 headerbar {
   background-image: none;
-  background-color: #1a1a22;
+  background-color: @bg_header;
   border: none;
   box-shadow: none;
   min-height: 38px;
   padding: 0 6px;
-  color: #e8e4f0;
+  color: @text_primary;
 }
 
 headerbar:backdrop {
-  background-color: #15151d;
+  background-color: @surface;
 }
 
 headerbar .title {
-  color: #c8c5e0;
+  color: @text_secondary;
   font-weight: 600;
 }
 
@@ -38,18 +38,18 @@ headerbar button.titlebutton {
   background-color: transparent;
   border: none;
   box-shadow: none;
-  color: #a8a5c0;
+  color: @text_muted;
   -gtk-icon-shadow: none;
 }
 
 headerbar button.titlebutton:hover {
   background-color: rgba(255, 255, 255, 0.07);
-  color: #ffffff;
+  color: @text_primary;
 }
 
 headerbar button.titlebutton.close:hover {
-  background-color: #e84560;
-  color: #ffffff;
+  background-color: @danger;
+  color: @text_primary;
 }
 
 .title-box {
@@ -59,7 +59,7 @@ headerbar button.titlebutton.close:hover {
 .app-title {
   font-size: 13px;
   font-weight: 700;
-  color: #f0eef5;
+  color: @text_primary;
 }
 
 button.header-menu-btn {
@@ -72,7 +72,7 @@ button.header-menu-btn {
   background-color: rgba(255, 255, 255, 0.04);
   border: none;
   box-shadow: none;
-  color: #a09bb0;
+  color: @text_muted;
   font-size: 11px;
   font-weight: 600;
   text-shadow: none;
@@ -80,20 +80,20 @@ button.header-menu-btn {
 }
 
 button.header-menu-btn:hover {
-  background-color: rgba(139, 97, 255, 0.30);
-  color: #ffffff;
+  background-color: alpha(@accent, 0.30);
+  color: @text_primary;
 }
 
 button.header-menu-btn:checked,
 button.header-menu-btn:active {
-  background-color: rgba(139, 97, 255, 0.38);
-  color: #ffffff;
+  background-color: alpha(@accent, 0.38);
+  color: @text_primary;
 }
 
 /* --------------------------------------------------------------- Sidebar */
 .sidebar {
-  background-color: #1a1a2a;
-  border-right: 1px solid #2a2a3a;
+  background-color: @bg_sidebar;
+  border-right: 1px solid @border;
   min-width: 150px;
 }
 
@@ -105,7 +105,7 @@ button.header-menu-btn:active {
 .sidebar-title {
   font-size: 12px;
   font-weight: 600;
-  color: #e0ddf0;
+  color: @text_secondary;
 }
 
 /* Botão Nova aba integrado */
@@ -123,17 +123,17 @@ button.new-session-btn {
 }
 
 button.new-session-btn:hover {
-  background-color: rgba(139, 97, 255, 0.28);
+  background-color: alpha(@accent, 0.28);
 }
 
 button.new-session-btn:active {
-  background-color: rgba(139, 97, 255, 0.42);
+  background-color: alpha(@accent, 0.42);
 }
 
 /* Área do rodapé da sidebar */
 .sidebar-footer {
   padding: 6px 6px 8px 8px;
-  border-top: 1px solid #2a2a3a;
+  border-top: 1px solid @border;
 }
 
 /* Botão Nova aba no rodapé */
@@ -145,7 +145,7 @@ button.new-tab-btn {
   background-color: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.05);
   box-shadow: none;
-  color: #c8c5e0;
+  color: @text_secondary;
   font-size: 11px;
   font-weight: 600;
   text-shadow: none;
@@ -153,15 +153,15 @@ button.new-tab-btn {
 }
 
 button.new-tab-btn:hover {
-  background-color: rgba(139, 97, 255, 0.30);
-  border-color: rgba(139, 97, 255, 0.40);
-  color: #ffffff;
+  background-color: alpha(@accent, 0.30);
+  border-color: alpha(@accent, 0.40);
+  color: @text_primary;
 }
 
 button.new-tab-btn:checked,
 button.new-tab-btn:active {
-  background-color: rgba(139, 97, 255, 0.42);
-  color: #ffffff;
+  background-color: alpha(@accent, 0.42);
+  color: @text_primary;
 }
 
 /* -------------------------------------------------------- Lista de sessões */
@@ -177,7 +177,7 @@ row.session-row {
   padding: 6px 8px 6px 10px;
   margin: 2px 4px 2px 4px;
   border-radius: 10px;
-  border: 1px solid rgba(170, 150, 240, 0.15);
+  border: 1px solid alpha(@accent_soft, 0.15);
   box-shadow: none;
   min-height: 0;
   transition: all 150ms ease;
@@ -185,41 +185,41 @@ row.session-row {
 
 row.session-row:hover {
   background-color: rgba(255, 255, 255, 0.04);
-  border-color: rgba(170, 150, 240, 0.30);
+  border-color: alpha(@accent_soft, 0.30);
 }
 
 /* Estado selecionado - roxo/violeta mais claro */
 row.session-row:selected {
-  background-color: rgba(170, 150, 240, 0.25);
-  border-color: rgba(170, 150, 240, 0.50);
+  background-color: alpha(@accent_soft, 0.25);
+  border-color: alpha(@accent_soft, 0.50);
 }
 
 row.session-row:selected:hover {
-  background-color: rgba(170, 150, 240, 0.35);
-  border-color: rgba(170, 150, 240, 0.60);
+  background-color: alpha(@accent_soft, 0.35);
+  border-color: alpha(@accent_soft, 0.60);
 }
 
 /* Nome da sessão - melhor hierarquia */
 .session-name {
   font-size: 12px;
   font-weight: 600;
-  color: #e8e4f0;
+  color: @text_primary;
 
 }
 
 /* CWD - menor e mais discreto */
 .session-cwd {
   font-size: 9.5px;
-  color: #8884a0;
+  color: @text_muted;
   margin-top: 2px;
 }
 
 row.session-row:selected .session-name {
-  color: #ffffff;
+  color: @text_primary;
 }
 
 row.session-row:selected .session-cwd {
-  color: #b8b0d0;
+  color: @text_secondary;
 }
 
 /* Botão deletar - ainda mais discreto */
@@ -247,11 +247,11 @@ row.session-row:selected button.delete-btn {
 
 row.session-row:hover button.delete-btn:hover {
   opacity: 0.5;
-  background-color: rgba(224, 108, 135, 0.10);
+  background-color: alpha(@danger_soft, 0.10);
 }
 
 row.session-row button.delete-btn:active {
-  background-color: rgba(224, 108, 135, 0.20);
+  background-color: alpha(@danger_soft, 0.20);
 }
 
 /* Indicador de atividade menor */
@@ -259,7 +259,7 @@ row.session-row button.delete-btn:active {
   min-width: 6px;
   min-height: 6px;
   border-radius: 50%;
-  background-color: #a099c0;
+  background-color: @text_muted;
   opacity: 0.5;
   
   margin: 2px 2px 0 2px;
@@ -267,7 +267,7 @@ row.session-row button.delete-btn:active {
 
 row.session-row:selected .activity-dot {
   opacity: 1.0;
-  background-color: #d0c8f0;
+  background-color: @text_secondary;
   
   margin: 2px 2px 0 2px;
 }
@@ -278,7 +278,7 @@ row.session-row:selected .activity-dot {
   min-width: 6px;
   min-height: 6px;
   border-radius: 50%;
-  background-color: rgba(170, 150, 240, 0.4);
+  background-color: alpha(@accent_soft, 0.4);
   margin: 2px 0 0 2px;
   
 }
@@ -291,11 +291,11 @@ row.session-row:selected .activity-dot {
 
 .quota-label {
   font-size: 8.5px;
-  color: #7a76a0;
+  color: @text_muted;
 }
 
 row.session-row:selected .quota-label {
-  color: #c8c0e0;
+  color: @text_secondary;
 }
 
 /* Linhas de sessão */
@@ -308,47 +308,47 @@ row.session-row {
   padding: 6px 8px 6px 10px;
   margin: 2px 4px 2px 4px;
   border-radius: 10px;
-  border: 1px solid rgba(170, 150, 240, 0.15);
+  border: 1px solid alpha(@accent_soft, 0.15);
   box-shadow: none;
   min-height: 0;
 }
 
 row.session-row:hover {
   background-color: rgba(255, 255, 255, 0.04);
-  border-color: rgba(170, 150, 240, 0.30);
+  border-color: alpha(@accent_soft, 0.30);
 }
 
 /* Session name - improved hierarchy */
 .session-name {
   font-size: 12px;
   font-weight: 600;
-  color: #e8e4f0;
+  color: @text_primary;
 }
 
 /* CWD */
 .session-cwd {
   font-size: 9.5px;
-  color: #8884a0;
+  color: @text_muted;
   margin-top: 2px;
 }
 
 row.session-row:selected .session-name {
-  color: #ffffff;
+  color: @text_primary;
 }
 
 row.session-row:selected .session-cwd {
-  color: #b8b0d0;
+  color: @text_secondary;
 }
 
 /* -------------------------------------------------------- Terminal area */
 paned.main-paned {
-  background-color: #0d0d12;
+  background-color: @bg_app;
 }
 
 paned.main-paned > separator {
   min-width: 4px;
   background-image: none;
-  background-color: #0d0d12;
+  background-color: @bg_app;
   border: none;
 }
 
@@ -361,12 +361,12 @@ paned.main-paned.sidebar-hidden > separator {
 
 /* Área do terminal */
 .terminal-area {
-  background-color: #0d0d12;
+  background-color: @bg_app;
 }
 
 .terminal-page,
 vte-terminal {
-  background-color: #0d0d12;
+  background-color: @bg_app;
 }
 
 vte-terminal {
@@ -403,7 +403,7 @@ scrollbar slider:hover {
 }
 
 scrollbar slider:active {
-  background-color: rgba(170, 150, 240, 0.40);
+  background-color: alpha(@accent_soft, 0.40);
 }
 
 scrollbar button {
@@ -420,15 +420,15 @@ scrollbar button {
 /* ------------------------------------------------------------ Popover */
 popover.background {
   padding: 0;
-  background-color: #1a1a2a;
+  background-color: @bg_sidebar;
   background-image: none;
-  border: 1px solid #2a2a3a;
+  border: 1px solid @border;
   border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
 
 popover.background:backdrop {
-  background-color: #1a1a2a;
+  background-color: @bg_sidebar;
 }
 
 .popover-content {
@@ -438,11 +438,11 @@ popover.background:backdrop {
 .popover-title {
   font-size: 10px;
   font-weight: 600;
-  color: #a8a4c0;
+  color: @text_muted;
 }
 
 .popover-row label {
-  color: #c8c5e0;
+  color: @text_secondary;
   font-size: 11px;
 }
 
@@ -450,13 +450,13 @@ popover.background:backdrop {
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
   font-size: 11px;
   font-weight: 700;
-  color: #f0eff5;
+  color: @text_primary;
   min-width: 18px;
 }
 
 .popover-hint {
   font-size: 9px;
-  color: #7a759b;
+  color: @text_muted;
 }
 
 /* ------------------------------------------------------------ Botões */
@@ -469,7 +469,7 @@ button.step-btn {
   background-color: rgba(255, 255, 255, 0.05);
   border: none;
   box-shadow: none;
-  color: #c8c5e0;
+  color: @text_secondary;
   font-size: 13px;
   font-weight: 600;
   text-shadow: none;
@@ -477,26 +477,26 @@ button.step-btn {
 }
 
 button.step-btn:hover {
-  background-color: rgba(139, 97, 255, 0.35);
-  color: #ffffff;
+  background-color: alpha(@accent, 0.35);
+  color: @text_primary;
 }
 
 button.step-btn:active {
-  background-color: rgba(139, 97, 255, 0.50);
+  background-color: alpha(@accent, 0.50);
 }
 
 spinbutton {
   background-image: none;
-  background-color: #151520;
-  border: 1px solid #2a2a3a;
+  background-color: @surface;
+  border: 1px solid @border;
   border-radius: 6px;
   min-height: 26px;
-  color: #e8e4f0;
+  color: @text_primary;
   box-shadow: none;
 }
 
 spinbutton:focus {
-  border-color: #a96dff;
+  border-color: @accent;
 }
 
 spinbutton entry {
@@ -505,15 +505,15 @@ spinbutton entry {
   background: transparent;
   border: none;
   box-shadow: none;
-  color: #e8e4f0;
+  color: @text_primary;
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
   font-size: 11px;
-  caret-color: #c8bcff;
+  caret-color: @text_secondary;
 }
 
 spinbutton entry selection {
-  background-color: #322a4a;
-  color: #ffffff;
+  background-color: @accent_overlay;
+  color: @text_primary;
 }
 
 spinbutton button {
@@ -526,21 +526,21 @@ spinbutton button {
   background-image: none;
   background-color: transparent;
   box-shadow: none;
-  color: #a09bb0;
+  color: @text_muted;
   -gtk-icon-shadow: none;
 }
 
 spinbutton button:hover {
   background-color: rgba(255, 255, 255, 0.07);
-  color: #ffffff;
+  color: @text_primary;
 }
 
 /* ------------------------------------------------------------ Menus */
 menu,
 .menu {
-  background-color: #1a1a2a;
+  background-color: @bg_sidebar;
   background-image: none;
-  border: 1px solid #2a2a3a;
+  border: 1px solid @border;
   border-radius: 7px;
   padding: 4px;
 }
@@ -549,28 +549,28 @@ menu menuitem {
   min-height: 20px;
   padding: 5px 10px;
   border-radius: 5px;
-  color: #e8e4f0;
+  color: @text_primary;
   text-shadow: none;
 }
 
 menu menuitem:hover {
-  background-color: #3a2a5a;
-  color: #ffffff;
+  background-color: @accent_overlay;
+  color: @text_primary;
 }
 
 menu menuitem:disabled {
-  color: #6a6580;
+  color: @text_muted;
 }
 
 menu menuitem:disabled:hover {
   background-color: transparent;
-  color: #6a6580;
+  color: @text_muted;
 }
 
 menu separator {
   min-height: 1px;
   margin: 3px 6px;
-  background-color: #2a2a3a;
+  background-color: @border;
   background-image: none;
 }
 
@@ -583,13 +583,13 @@ menu arrow {
 /* --------------------------------------------------------------- Diálogos */
 window.confirm-dialog,
 window.confirm-dialog.background {
-  background-color: #15151d;
-  color: #e7e4f1;
+  background-color: @surface;
+  color: @text_primary;
 }
 
 window.confirm-dialog headerbar,
 headerbar.dialog-header {
-  background-color: #15151d;
+  background-color: @surface;
   background-image: none;
   min-height: 36px;
   border: none;
@@ -597,32 +597,32 @@ headerbar.dialog-header {
 }
 
 .dialog-content {
-  background-color: #15151d;
+  background-color: @surface;
 }
 
 .dialog-title {
   font-size: 14px;
   font-weight: 700;
-  color: #f4f3fb;
+  color: @text_primary;
 }
 
 .dialog-cwd {
   font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
   font-size: 10px;
-  color: #a5a1ba;
+  color: @text_muted;
 }
 
 .dialog-body {
   font-size: 12px;
-  color: #bcbac0;
+  color: @text_secondary;
 }
 
 .dialog-badge {
   min-width: 34px;
   min-height: 34px;
   border-radius: 7px;
-  background-color: rgba(232, 130, 160, 0.12);
-  border: 1px solid rgba(232, 130, 160, 0.18);
+  background-color: alpha(@danger_soft, 0.12);
+  border: 1px solid alpha(@danger_soft, 0.18);
 }
 
 button.dialog-btn {
@@ -630,10 +630,10 @@ button.dialog-btn {
   padding: 3px 12px;
   border-radius: 6px;
   background-image: none;
-  background-color: #262633;
-  border: 1px solid #323246;
+  background-color: @border;
+  border: 1px solid @border_strong;
   box-shadow: none;
-  color: #e8e4f5;
+  color: @text_primary;
   font-size: 11.5px;
   font-weight: 600;
   text-shadow: none;
@@ -641,45 +641,45 @@ button.dialog-btn {
 }
 
 button.dialog-btn:hover {
-  background-color: #2f2f3f;
-  border-color: #3f3f5c;
-  color: #ffffff;
+  background-color: @border;
+  border-color: @border_strong;
+  color: @text_primary;
 }
 
 button.dialog-btn:focus {
-  border-color: #a96dff;
+  border-color: @accent;
 }
 
 button.dialog-btn.destructive {
-  background-color: #b44560;
-  border-color: #c2556a;
-  color: #ffffff;
+  background-color: @danger_soft;
+  border-color: @danger_soft;
+  color: @text_primary;
 }
 
 button.dialog-btn.destructive:hover {
-  background-color: #c95570;
-  border-color: #d4617a;
-  color: #ffffff;
+  background-color: @danger_soft;
+  border-color: @danger_soft;
+  color: @text_primary;
 }
 
 button.dialog-btn.destructive:active {
-  background-color: #9c3a4d;
+  background-color: @danger_soft;
 }
 
 button.dialog-btn.destructive:focus {
-  border-color: #ffb3bf;
+  border-color: @danger_soft;
 }
 
 /* ------------------------------------------------------ Indicador de foco */
 widget:focus {
-  outline: 1px solid rgba(139, 97, 255, 0.4);
+  outline: 1px solid alpha(@accent, 0.4);
   outline-offset: 2px;
 }
 
 /* ------------------------------------------------------ Session row hover */
 row.session-row:hover {
   background-color: rgba(255, 255, 255, 0.025);
-  border-color: rgba(170, 150, 240, 0.30);
+  border-color: alpha(@accent_soft, 0.30);
 }
 
 /* ------------------------------------------------------ Logo no header */
@@ -691,12 +691,12 @@ headerbar .app-icon {
 /* ------------------------------------------------------ Split Terminal */
 .split-workspace,
 .split-paned {
-  background-color: #0d0d12;
+  background-color: @bg_app;
 }
 
 .split-paned > separator {
   background-image: none;
-  background-color: #1b1b26;
+  background-color: @surface;
   border: none;
 }
 
@@ -713,12 +713,12 @@ paned.split-paned-v > separator {
 .pane-leaf {
   border: 2px solid transparent;
   border-radius: 8px;
-  background-color: #0d0d12;
+  background-color: @bg_app;
 }
 
 /* Indicador discreto de painel ativo: apenas a borda roxa já usada no tema. */
 .pane-leaf.pane-active {
-  border-color: rgba(201, 184, 255, 0.85);
+  border-color: alpha(@accent_soft, 0.85);
 }
 
 button.pane-close {
@@ -729,20 +729,20 @@ button.pane-close {
   border-radius: 11px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background-color: rgba(20, 20, 30, 0.72);
-  color: #cfcbe4;
+  color: @text_secondary;
   font-size: 11px;
   box-shadow: none;
 }
 
 button.pane-close:hover {
-  background-color: #c95570;
-  border-color: #d4617a;
-  color: #ffffff;
+  background-color: @danger_soft;
+  border-color: @danger_soft;
+  color: @text_primary;
 }
 
 /* ------------------------------------------------------ Internal tabs (Etapa 2) */
 .session-tab-bar {
-  background-color: #14141d;
+  background-color: @surface;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -765,21 +765,21 @@ button.pane-close:hover {
   border: 1px solid transparent;
   border-radius: 8px 8px 0 0;
   background-color: transparent;
-  color: #9a96b3;
+  color: @text_muted;
   transition: background-color 120ms ease, color 120ms ease,
     border-color 120ms ease;
 }
 
 .session-tab:hover {
   background-color: rgba(255, 255, 255, 0.04);
-  color: #d6d2ea;
+  color: @text_secondary;
 }
 
 .session-tab.active {
-  background-color: #1b1b28;
-  border-color: rgba(201, 184, 255, 0.35);
-  border-bottom-color: #1b1b28;
-  color: #efeaff;
+  background-color: @surface_alt;
+  border-color: alpha(@accent_soft, 0.35);
+  border-bottom-color: @surface_alt;
+  color: @text_primary;
 }
 
 .session-tab.active .session-tab-label {
@@ -794,9 +794,9 @@ button.pane-close:hover {
   min-width: 120px;
   padding: 2px 6px;
   border-radius: 6px;
-  border: 1px solid rgba(201, 184, 255, 0.55);
-  background-color: #0f0f15;
-  color: #efeaff;
+  border: 1px solid alpha(@accent_soft, 0.55);
+  background-color: @bg_terminal;
+  color: @text_primary;
   box-shadow: none;
 }
 
@@ -807,14 +807,14 @@ button.session-tab-close {
   border-radius: 10px;
   border: none;
   background: transparent;
-  color: #8f8aa8;
+  color: @text_muted;
   font-size: 10px;
   box-shadow: none;
 }
 
 button.session-tab-close:hover {
-  background-color: #c95570;
-  color: #ffffff;
+  background-color: @danger_soft;
+  color: @text_primary;
 }
 
 button.session-tab-add {
@@ -828,5 +828,116 @@ button.session-tab-add {
 }
 
 button.session-tab-add:hover {
-  background-color: rgba(201, 184, 255, 0.16);
+  background-color: alpha(@accent_soft, 0.16);
+}
+
+/* ============================================================ Seletor de Temas */
+.theme-card {
+  padding: 0;
+  margin: 0;
+  border-radius: 10px;
+  border: 1.5px solid @border;
+  background-image: none;
+  background-color: alpha(@surface, 0.55);
+  box-shadow: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.theme-card:hover {
+  border-color: alpha(@accent, 0.75);
+  background-color: alpha(@accent, 0.12);
+}
+
+.theme-card.theme-card-selected,
+.theme-card.theme-card-selected:hover {
+  border-color: @accent;
+  background-color: alpha(@accent, 0.16);
+  box-shadow: 0 0 0 1px alpha(@accent, 0.45);
+}
+
+.theme-card-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: @text_secondary;
+}
+
+.theme-card.theme-card-selected .theme-card-label {
+  color: @text_primary;
+}
+
+separator.preferences-separator {
+  min-height: 1px;
+  background-color: @border;
+  border: none;
+}
+
+/* ============================================ Controles nativos temáticos */
+switch {
+  border-radius: 14px;
+  background-color: alpha(@text_muted, 0.35);
+  border: 1px solid alpha(@text_primary, 0.12);
+  outline-style: none;
+}
+
+switch:checked {
+  background-color: @accent;
+  border-color: @accent;
+}
+
+switch slider {
+  border-radius: 50%;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+checkbutton check,
+radiobutton radio {
+  min-width: 16px;
+  min-height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid alpha(@text_primary, 0.45);
+  background-color: alpha(@text_primary, 0.06);
+  outline-style: none;
+}
+
+radiobutton radio {
+  border-radius: 50%;
+}
+
+checkbutton check:checked,
+radiobutton radio:checked {
+  border-color: @accent;
+  background-color: @accent;
+  color: @accent_contrast;
+}
+
+checkbutton check:hover,
+radiobutton radio:hover {
+  border-color: @accent_soft;
+}
+
+entry:focus,
+spinbutton:focus,
+searchentry:focus {
+  border-color: alpha(@accent, 0.75);
+  box-shadow: 0 0 0 1px alpha(@accent, 0.30);
+}
+
+selection,
+entry selection,
+text selection,
+label selection {
+  background-color: alpha(@accent_soft, 0.40);
+  color: @text_primary;
+}
+
+progressbar progress {
+  background-color: @accent;
+}
+
+tooltip {
+  background-color: @surface;
+  color: @text_primary;
+  border: 1px solid @border_strong;
+  border-radius: 6px;
 }

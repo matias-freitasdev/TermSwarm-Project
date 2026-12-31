@@ -53,9 +53,9 @@ class TermSwarmApplication(Gtk.Application):
         except Exception as exc:  # pragma: no cover - ícone opcional
             log.debug("Ícone padrão não carregado: %s", exc)
 
-        install_css()
         self.storage = SettingsStorage()
         self.settings = self.storage.load()
+        install_css(self.settings.theme_name)
         # Arquivos temporários de integração do shell (removidos ao sair).
         self.runtime_dir = Path(tempfile.mkdtemp(prefix="termswarm-"))
 

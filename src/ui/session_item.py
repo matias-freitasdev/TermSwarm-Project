@@ -13,8 +13,10 @@ gi.require_version("Pango", "1.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from agents.quota import QuotaSnapshot, present_quota  # noqa: E402
+from config.themes import get_theme  # noqa: E402
 from terminal.cwd_tracker import format_cwd  # noqa: E402
 from ui.icons import agent_image_pixbuf, icon_pixbuf  # noqa: E402
+from ui.theme import current_theme  # noqa: E402
 
 # Quanto tempo o indicador de atividade permanece aceso após a última saída.
 ACTIVITY_HOLD_MS = 1100
@@ -140,10 +142,12 @@ class ActivityDot(Gtk.DrawingArea):
         height = widget.get_allocated_height()
         cx, cy = width / 2.0, height / 2.0
         if self._active:
-            cr.set_source_rgba(0.72, 0.63, 1.0, 0.24)
+            # Cor de destaque do tema ativo (o padrão reproduz o violeta original).
+            accent = _hex_rgb(get_theme(current_theme()).colors["accent_soft"])
+            cr.set_source_rgba(accent[0], accent[1], accent[2], 0.24)
             cr.arc(cx, cy, 5.6, 0.0, math.tau)
             cr.fill()
-            cr.set_source_rgba(0.83, 0.76, 1.0, 0.98)
+            cr.set_source_rgba(accent[0], accent[1], accent[2], 0.98)
             cr.arc(cx, cy, 3.0, 0.0, math.tau)
             cr.fill()
         else:
