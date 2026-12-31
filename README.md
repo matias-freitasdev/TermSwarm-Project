@@ -4,8 +4,11 @@
 
 # TermSwarm
 
-**TermSwarm** is a native Linux graphical terminal with independent shell
-sessions, built in Python 3 + GTK 3 + PyGObject + VTE 2.91.
+**TermSwarm 1.0.0** is a native Linux graphical terminal with independent
+shell sessions, **Split Terminal**, **inner tabs with independent split
+trees**, **four live-switchable themes** and first-class support for Codex,
+Claude Code, Gemini CLI and OpenCode — built in Python 3 + GTK 3 +
+PyGObject + VTE 2.91.
 
 ## Table of contents
 
@@ -43,6 +46,23 @@ and visual preferences persisted in JSON.
 
 ## Main features
 
+- **Split Terminal (horizontal & vertical):** divide any terminal into
+  resizable panes rendered as recursive GTK `Paned` widgets. Each pane is a
+  real terminal with its own PTY, shell, process and PID, and closing a pane
+  collapses the split automatically.
+- **Inner tabs per session:** every sidebar session contains a protected
+  anchor tab plus optional extra tabs, each one an independent terminal
+  root. **Every tab owns its split tree**, so panes in one tab never mix with
+  another; switching tabs preserves layouts, processes and scrollback.
+- **Four visual themes:** **Padrão** (the original dark purple), **Galaxy**
+  (deep-space blue/violet), **Forest** (emerald) and **Graphite**
+  (monochrome gray). Themes restyle the whole window — header, sidebar,
+  tabs, splits, menus, dialogs, entries, selections and the VTE palette —
+  switch instantly without restarting, and the choice is persisted.
+- **Robust agent discovery:** Codex, Claude Code, Gemini CLI and OpenCode are
+  found even when launched from a desktop `.desktop` entry with a reduced
+  `PATH`, including `~/.local/bin`, npm global and every Node version
+  installed through nvm/fnm/volta/asdf/mise/pnpm/yarn/bun.
 - **Independent sessions:** each `Terminal N` has its own PTY, shell,
   `cwd`, scrollback and state. Processes in the foreground keep running
   when switching sessions.
@@ -76,9 +96,28 @@ and visual preferences persisted in JSON.
   the terminal and warning that its processes will be terminated.
   "Cancelar" (default, or `Esc`) does nothing; "Encerrar" kills only
   that session.
-- **Appearance:** an "Aa" popover in the header for font size and
-  scrollback; font shortcuts; draggable divider; width, window size
-  and maximized state persisted.
+- **Appearance & themes:** an "Aa" popover in the header for font size and
+  scrollback; a **Preferences → Aparência** section with live preview cards
+  for the four themes; font shortcuts; draggable divider; width, window
+  size, maximized state and the selected theme persisted in JSON.
+
+### Themes
+
+Open the gear button in the header → **Aparência** and click a preview card.
+The change is applied immediately to the whole interface and to the terminal
+colors, and restored on the next launch.
+
+| Theme | Identity |
+| --- | --- |
+| **Padrão** | Original dark background with violet accents |
+| **Galaxy** | Deep navy/space blue with blue + violet highlights |
+| **Forest** | Dark forest green with emerald accents |
+| **Graphite** | Minimalist black/gray/white monochrome |
+
+Themes are defined once as semantic design tokens in
+`src/config/themes.py`; the GTK stylesheet references them through generated
+`@define-color` variables, and the VTE palette is updated from the same
+definition. No restart is required.
 - **Current directory:** the integrated shell emits OSC 7 at each
   prompt (Bash via a temporary `--rcfile`; zsh via a `ZDOTDIR`
   shim), without touching `~/.bashrc` or `~/.zshrc`. Other shells
@@ -107,21 +146,30 @@ src/
   config/
     settings.py            Settings, defaults, validation and limits
     storage.py             atomic JSON read/write of preferences
+    themes.py              centralized design tokens and the four themes
+  agents/
+    discovery.py           robust CLI lookup (PATH + nvm/fnm/volta/asdf/mise/...)
   terminal/
     shell_integration.py   environment, temporary bash rcfile, zsh shim
-    terminal_session.py    VTE widget, PTY, OSC 7, cwd fallback, fg check
+    terminal_session.py    VTE widget, PTY, OSC 7, cwd fallback, fg check, colors
     session_manager.py     creation, numbering, selection, closing, shutdown
+    panel_manager.py       lifecycle of split panes and extra-tab root terminals
+    tab_manager.py         pure inner-tab model with protected anchor tab
     process_manager.py     collect and terminate asynchronously via /proc + GLib
     cwd_tracker.py         OSC 7 parser and formatting with ~
   ui/
     main_window.py         window, header, shortcuts, popover, paned, closing
     sidebar.py / session_item.py  session list, rows, activity indicator
     terminal_view.py       terminal page with VTE, scrollbar and context menu
+    pane_tree.py           pure binary split tree (recursive panes)
+    split_view.py          GTK renderer for the split tree (reparents pages)
+    tab_strip.py           inner-tab bar with inline rename
+    preferences.py         preferences dialog and theme picker with previews
     dialogs.py             confirm/close dialogs and errors
-    theme.py / icons.py    CSS loading and cached SVG icon loading
+    theme.py / icons.py    theme CSS provider (live reload) and cached SVG icons
   resources/
-    styles/theme.css       dark/purple theme
-    icons/*.svg            icons (plus, sidebar, terminal, trash, ...)
+    styles/theme.css       tokenized dark theme (four palettes via @define-color)
+    icons/*.svg            icons (plus, sidebar, gear, terminal, trash, ...)
 tests/                       automated tests (pytest)
 assets/                     logo and agent brand images
 ```
@@ -193,13 +241,18 @@ Ubuntu and Debian is the generated `.deb` package. It adds the
 `/usr/lib/termswarm`, and registers an application-menu entry using the
 official logo (`assets/swarm_logo.jpeg`, rasterized to hicolor PNGs).
 
+> **Release 1.0.0 is validated on Linux Mint 22.x** (and targets
+> Ubuntu 24.04 / Debian-compatible releases with GTK 3.24+, VTE 2.91 and
+> Python 3.12). The package depends only on the system GTK/VTE/PyGObject
+> stack and preserves `~/.config/termswarm/` on upgrades.
+
 #### Build the package
 
 From the project root:
 
 ```bash
 ./build-deb.sh
-# -> dist/termswarm_0.1.0_amd64.deb
+# -> dist/termswarm_1.0.0_amd64.deb
 ```
 
 Build requirements: `dpkg-deb` (already present on Debian/Ubuntu) and
@@ -217,10 +270,10 @@ python3 packaging/generate_icons.py   # rewrites packaging/hicolor/
 
 ```bash
 # Resolves all dependencies automatically (recommended):
-sudo apt install ./dist/termswarm_0.1.0_amd64.deb
+sudo apt install ./dist/termswarm_1.0.0_amd64.deb
 
 # Or with dpkg, then fix dependencies if apt reported missing ones:
-sudo dpkg -i dist/termswarm_0.1.0_amd64.deb
+sudo dpkg -i dist/termswarm_1.0.0_amd64.deb
 sudo apt -f install
 ```
 
@@ -246,7 +299,7 @@ for "TermSwarm") or from a terminal:
 
 ```bash
 termswarm
-termswarm --version     # TermSwarm 0.1.0
+termswarm --version     # TermSwarm 1.0.0
 ```
 
 The package maintainer scripts run `update-desktop-database` and
@@ -282,7 +335,7 @@ Options:
 
 ```bash
 ./app.py --help      # help
-./app.py --version   # TermSwarm 0.1.0
+./app.py --version   # TermSwarm 1.0.0
 ./app.py --debug     # detailed logs on stderr
 ```
 
@@ -410,7 +463,19 @@ explicitly `unavailable`.
 | `Ctrl+=` / `Ctrl++` | Increase font size |
 | `Ctrl+-` | Decrease font size |
 | `Ctrl+0` | Restore font size to 11 pt |
-| `Esc` | Cancel the close dialog |
+| `Esc` | Cancel the close dialog / inline tab rename |
+| `Ctrl+Shift+E` | Split the focused terminal vertically (side by side) |
+| `Ctrl+Shift+O` | Split the focused terminal horizontally (stacked) |
+| `Ctrl+Shift+X` | Close the focused split pane |
+| `Ctrl+Shift+J` / `Ctrl+Shift+K` | Move focus to the next / previous split pane |
+| `Ctrl+Shift+N` | New inner tab in the active session |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next inner tab (cyclic) |
+| `Ctrl+Shift+F4` | Close the active inner tab (anchor tab protected) |
+| `Ctrl+Shift+R` | Rename the active inner tab inline |
+
+Split panes and inner tabs are independent: each tab keeps its own split
+tree, processes and layout. All shortcuts require the `Ctrl` modifier;
+`Alt` disables the window shortcut handler so combinations can reach TUIs.
 
 ## Available settings
 
