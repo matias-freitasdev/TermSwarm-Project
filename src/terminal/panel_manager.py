@@ -93,7 +93,11 @@ class PanelManager:
 
     # --------------------------------------------------------------- criação
     def create_panel(
-        self, parent_session, *, tab_id: str | None = None
+        self,
+        parent_session,
+        *,
+        tab_id: str | None = None,
+        initial_cwd: str | None = None,
     ) -> TerminalSession:
         """Cria e inicia um terminal independente para um painel split."""
         number = self._next_number
@@ -108,10 +112,16 @@ class PanelManager:
             name=f"Painel {number}",
             kind="pane",
             tab_id=tab_id,
+            initial_cwd=initial_cwd,
         )
 
     def create_tab_root(
-        self, parent_session, *, tab_id: str, title: str | None = None
+        self,
+        parent_session,
+        *,
+        tab_id: str,
+        title: str | None = None,
+        initial_cwd: str | None = None,
     ) -> TerminalSession:
         """Cria o terminal-raiz independente de uma aba interna extra."""
         number = self._next_tab_number
@@ -126,6 +136,7 @@ class PanelManager:
             name=title or f"Aba {number + 1}",
             kind="tab-root",
             tab_id=tab_id,
+            initial_cwd=initial_cwd,
         )
 
     def _create_auxiliary(
@@ -137,6 +148,7 @@ class PanelManager:
         name: str,
         kind: str,
         tab_id: str | None,
+        initial_cwd: str | None = None,
     ) -> TerminalSession:
         session = TerminalSession(
             number=number,
@@ -149,6 +161,7 @@ class PanelManager:
             name=name,
             agent_spec=None,
             initial_command=None,
+            initial_cwd=initial_cwd,
         )
         # Tanto a saída natural do shell (exit) quanto uma falha de spawn
         # removem o terminal auxiliar pela mesma via de encerramento.

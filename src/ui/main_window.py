@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 import gi
 
@@ -27,7 +28,18 @@ from config.settings import (  # noqa: E402
     clamp,
 )
 from agents.runtime import AgentRuntime  # noqa: E402
+from agents.specs import AGENTS_BY_ID  # noqa: E402
 from config.storage import SettingsStorage  # noqa: E402
+from config.workspace import (  # noqa: E402
+    WORKSPACE_FILE_NAME,
+    PaneSpec,
+    SessionSpec,
+    TabSpec,
+    WorkspaceSnapshot,
+    WorkspaceStorage,
+    pane_spec_to_node,
+    serialize_pane_tree,
+)
 from paths import APP_LOGO, ICONS_DIR  # noqa: E402
 from terminal.panel_manager import PanelManager  # noqa: E402
 from terminal.process_manager import ProcessManager  # noqa: E402
@@ -51,6 +63,7 @@ from ui.theme import apply_theme as apply_gtk_theme  # noqa: E402
 log = logging.getLogger(__name__)
 
 SAVE_DEBOUNCE_MS = 400
+WORKSPACE_SAVE_DEBOUNCE_MS = 500
 
 # Tempos do encerramento controlado (SIGTERM → espera → SIGHUP/SIGKILL).
 TERMINATION_GRACE_MS = 2000
@@ -68,14 +81,32 @@ class MainWindow(Gtk.Window):
         storage: SettingsStorage,
         runtime_dir,
         home: str | None = None,
+        workspace_storage: WorkspaceStorage | None = None,
     ) -> None:
         super().__init__(title="TermSwarm")
         app.add_window(self)
         self.app = app
         self.settings = settings
         self.storage = storage
-        self.runtime_dir = runtime_dir
+        self.runtime_dir = Path(runtime_dir)
         self.home = home or os.path.expanduser("~")
+        if workspace_storage is None:
+            settings_path = getattr(storage, "path", None)
+            if settings_path is not None:
+                workspace_storage = WorkspaceStorage(
+                    Path(settings_path).with_name(WORKSPACE_FILE_NAME)
+                )
+            else:
+                workspace_storage = WorkspaceStorage(
+                    self.runtime_dir / WORKSPACE_FILE_NAME
+                )
+        self.workspace_storage = workspace_storage
+        self._workspace_save_source = 0
+        self._workspace_save_enabled = True
+        self._workspace_started = False
+        self._restoring_workspace = False
+        self._last_restore_warnings: list[str] = []
+        self._restore_warning_dialog = None
 
         self._closing = False
         self._confirming = False
@@ -417,15 +448,360 @@ class MainWindow(Gtk.Window):
 
     # ============================================================== início
     def start(self) -> None:
-        """Cria a sessão inicial (Terminal 1) depois que a janela é exibida."""
-        if not self._first_session_source:
-            self._first_session_source = GLib.idle_add(self._create_initial_session)
+        """Inicia a janela: restaura o workspace salvo ou cria a sessão inicial."""
+        if self._first_session_source or self._workspace_started:
+            return
+        self._first_session_source = GLib.idle_add(self._start_workspace)
+
+    def _start_workspace(self) -> bool:
+        self._first_session_source = 0
+        if self._closing:
+            return False
+        if self._workspace_started:
+            return False
+        self._workspace_started = True
+        if self.manager.sessions:
+            return False
+
+        if self.settings.restore_workspace:
+            snapshot = self.workspace_storage.load()
+            if snapshot is not None and snapshot.sessions:
+                try:
+                    self._restore_workspace(snapshot)
+                except Exception:
+                    log.exception(
+                        "Falha ao restaurar o workspace; preservando o arquivo "
+                        "anterior e abrindo uma sessão padrão"
+                    )
+                    self._workspace_save_enabled = False
+                    self._cancel_workspace_save_timer()
+                    self._restoring_workspace = False
+                    self._cleanup_partial_restore()
+                else:
+                    self._schedule_workspace_save()
+                    return False
+
+        self._create_initial_session()
+        return False
 
     def _create_initial_session(self) -> bool:
         self._first_session_source = 0
         if not self._closing and not self.manager.sessions:
             self.manager.create_session()
         return False
+
+    # ===================================================== workspace (Etapa 1)
+    def _safe_workspace_cwd(self, cwd: str | None, warnings: list[str]) -> str:
+        """Resolve o CWD para restauração; fallback seguro e aviso se faltar."""
+        if cwd:
+            try:
+                if os.path.isdir(cwd):
+                    return cwd
+            except OSError:
+                pass
+            warnings.append(
+                f"Diretório não encontrado: {cwd}. Usando {self.home}."
+            )
+        try:
+            if self.home and os.path.isdir(self.home):
+                return self.home
+        except OSError:
+            pass
+        return "/"
+
+    def _restore_workspace(self, snapshot: WorkspaceSnapshot) -> None:
+        warnings: list[str] = []
+        self._restoring_workspace = True
+        try:
+            for session_spec in snapshot.sessions:
+                self._restore_session(session_spec, warnings)
+
+            if self.manager.sessions:
+                active_index = snapshot.active_session
+                if not (0 <= active_index < len(self.manager.sessions)):
+                    active_index = 0
+                target = self.manager.sessions[active_index]
+                self.manager.set_active(target)
+                self._present_session(target)
+                self._focus_active_terminal()
+        finally:
+            self._restoring_workspace = False
+
+        self._last_restore_warnings = list(dict.fromkeys(warnings))
+        if self._last_restore_warnings:
+            self._show_workspace_warnings(self._last_restore_warnings)
+
+    def _restore_session(
+        self, session_spec: SessionSpec, warnings: list[str]
+    ) -> None:
+        if self.panel_manager is None or not session_spec.tabs:
+            raise RuntimeError("estado de sessão inválido para restauração")
+
+        first_tab = session_spec.tabs[0]
+        first_leaves = first_tab.tree.leaves()
+        if not first_leaves:
+            raise RuntimeError("aba restaurada sem terminais")
+        cwd = self._safe_workspace_cwd(first_leaves[0].cwd, warnings)
+
+        agent = None
+        if session_spec.agent:
+            spec = AGENTS_BY_ID.get(session_spec.agent)
+            if spec is None:
+                warnings.append(
+                    f"Agente desconhecido no workspace: {session_spec.agent}."
+                )
+            elif not self.agent_runtime.is_installed(spec):
+                warnings.append(
+                    f"{spec.label} não está instalado; a sessão foi aberta "
+                    "como terminal comum."
+                )
+            else:
+                agent = spec
+
+        session = self.manager.create_session(
+            agent=agent, initial_cwd=cwd, name=session_spec.name
+        )
+        if session is None and agent is not None:
+            warnings.append(
+                f"Não foi possível iniciar {agent.label}; a sessão foi aberta "
+                "como terminal comum."
+            )
+            session = self.manager.create_session(
+                initial_cwd=cwd, name=session_spec.name
+            )
+        if session is None:
+            raise RuntimeError("não foi possível criar a sessão restaurada")
+
+        self._restore_tabs(session, session_spec, warnings)
+
+    def _restore_tabs(self, session, session_spec: SessionSpec, warnings) -> None:
+        # Aba âncora: já registrada por _on_session_added com o token da sessão.
+        anchor_spec = session_spec.tabs[0]
+        anchor_tab = self.tab_manager.tabs_for(session.token)[0]
+        if anchor_spec.title:
+            anchor_tab.title = anchor_spec.title
+            anchor_tab.custom_title = bool(anchor_spec.custom_title)
+        self._restore_tab_tree(session, anchor_tab, anchor_spec, warnings)
+
+        for tab_spec in session_spec.tabs[1:]:
+            leaves = tab_spec.tree.leaves()
+            if not leaves:
+                continue
+            root_cwd = self._safe_workspace_cwd(leaves[0].cwd, warnings)
+            terminal = self.panel_manager.create_tab_root(
+                session,
+                tab_id=None,
+                title=tab_spec.title,
+                initial_cwd=root_cwd,
+            )
+            self._track_auxiliary_session(terminal)
+            page = TerminalPage(terminal, self)
+            self._pages[terminal.token] = page
+            self.stack.add_named(page, terminal.token)
+            page.show_all()
+
+            tab = self.tab_manager.create_tab(
+                session.token,
+                terminal.token,
+                title=tab_spec.title,
+                activate=False,
+            )
+            self.panel_manager.set_tab_id(terminal.token, tab.id)
+            self._tab_pages[tab.id] = page
+            if tab_spec.custom_title:
+                self.tab_manager.rename(tab.id, tab_spec.title)
+            self._restore_tab_tree(session, tab, tab_spec, warnings)
+
+        tabs = self.tab_manager.tabs_for(session.token)
+        active_index = session_spec.active_tab
+        if 0 <= active_index < len(tabs):
+            self.tab_manager.set_active(tabs[active_index].id)
+        elif tabs:
+            self.tab_manager.set_active(tabs[0].id)
+
+    def _restore_tab_tree(self, session, tab, tab_spec: TabSpec, warnings) -> None:
+        leaves = tab_spec.tree.leaves()
+        if not leaves:
+            return
+        root_token = tab.root_token
+        tokens = [root_token]
+
+        for leaf in leaves[1:]:
+            panel_cwd = self._safe_workspace_cwd(leaf.cwd, warnings)
+            panel_session = self.panel_manager.create_panel(
+                session, tab_id=tab.id, initial_cwd=panel_cwd
+            )
+            self._track_auxiliary_session(panel_session)
+            panel_page = TerminalPage(panel_session, self)
+            self._pages[panel_session.token] = panel_page
+            self._panels[panel_session.token] = panel_page
+            tokens.append(panel_session.token)
+
+        if len(tokens) <= 1:
+            return
+
+        workspace = SplitView(
+            root_token,
+            page_provider=self._pages.get,
+            on_close_request=self._on_pane_close_clicked,
+            on_focus_change=self._on_workspace_focus,
+            on_layout_change=self._schedule_workspace_save,
+        )
+        self._workspaces[root_token] = workspace
+        self.split_stack.add_named(workspace, root_token)
+        root_node = pane_spec_to_node(tab_spec.tree, tokens)
+        active_index = tab_spec.active_pane
+        if not (0 <= active_index < len(tokens)):
+            active_index = 0
+        workspace.restore_tree(root_node, tokens[active_index])
+
+    def _cleanup_partial_restore(self) -> None:
+        """Encerra sessões/painéis parcialmente criados antes do fallback.
+
+        ``close_session`` também encerra os painéis auxiliares ligados à
+        sessão (via ``session-removed``) e remove abas/páginas/workspaces
+        parciais, evitando terminações duplicadas.
+        """
+        for session in list(self.manager.sessions):
+            try:
+                self.manager.close_session(session)
+            except Exception:  # pragma: no cover - limpeza defensiva
+                log.exception("Falha ao descartar sessão parcial %s", session.token)
+
+    def _show_workspace_warnings(self, warnings: list[str]) -> None:
+        log.warning("Workspace restaurado com avisos: %s", "; ".join(warnings))
+        try:
+            dialog = Gtk.MessageDialog(
+                transient_for=self,
+                modal=False,
+                message_type=Gtk.MessageType.WARNING,
+                buttons=Gtk.ButtonsType.CLOSE,
+                text="Alguns itens do workspace não puderam ser restaurados",
+            )
+            dialog.format_secondary_text("\n".join(warnings))
+            dialog.get_style_context().add_class("confirm-dialog")
+            dialog.connect("response", lambda d, _r: d.destroy())
+            dialog.show_all()
+            self._restore_warning_dialog = dialog
+        except Exception:  # pragma: no cover - aviso não pode travar a UI
+            log.debug("Falha ao exibir aviso de restauração", exc_info=True)
+
+    # ------------------------------------------------- persistência automática
+    def _track_auxiliary_session(self, session) -> None:
+        if session is None:
+            return
+        try:
+            session.connect("cwd-changed", self._on_workspace_cwd_changed)
+        except Exception:  # pragma: no cover - proteção para sessões fake
+            log.debug("Não foi possível acompanhar CWD de %s", session.token)
+
+    def _on_workspace_cwd_changed(self, _session, _path) -> None:
+        self._schedule_workspace_save()
+
+    def _schedule_workspace_save(self) -> None:
+        if (
+            self._closing
+            or self._restoring_workspace
+            or not self._workspace_save_enabled
+        ):
+            return
+        if self._workspace_save_source:
+            GLib.source_remove(self._workspace_save_source)
+        self._workspace_save_source = GLib.timeout_add(
+            WORKSPACE_SAVE_DEBOUNCE_MS, self._flush_workspace_save
+        )
+
+    def _flush_workspace_save(self) -> bool:
+        self._workspace_save_source = 0
+        self._save_workspace_now()
+        return False
+
+    def _cancel_workspace_save_timer(self) -> None:
+        if self._workspace_save_source:
+            GLib.source_remove(self._workspace_save_source)
+            self._workspace_save_source = 0
+
+    def _session_for_token(self, token: str, main_session=None):
+        if main_session is not None and token == main_session.token:
+            return main_session
+        page = self._pages.get(token)
+        if page is not None and getattr(page, "session", None) is not None:
+            return page.session
+        if self.panel_manager is not None:
+            panel = self.panel_manager.get(token)
+            if panel is not None:
+                return panel
+        return None
+
+    def _build_workspace_snapshot(self) -> WorkspaceSnapshot:
+        sessions: list[SessionSpec] = []
+        active_session_index = 0
+        for index, session in enumerate(list(self.manager.sessions)):
+            if session is self.manager.active:
+                active_session_index = index
+            tabs = self.tab_manager.tabs_for(session.token)
+            active_tab_id = self.tab_manager.active_tab_id(session.token)
+            tab_specs: list[TabSpec] = []
+            active_tab_index = 0
+            for tab_index, tab in enumerate(tabs):
+                if tab.id == active_tab_id:
+                    active_tab_index = tab_index
+                workspace = self._workspaces.get(tab.root_token)
+                if workspace is not None and workspace.has_aux_panels():
+                    tree_spec = serialize_pane_tree(
+                        workspace.tree,
+                        lambda token, main=session: (
+                            getattr(
+                                self._session_for_token(token, main), "cwd", None
+                            )
+                        ),
+                    )
+                    tokens = workspace.tree.tokens()
+                    active_token = workspace.tree.active_token
+                    active_pane = (
+                        tokens.index(active_token)
+                        if active_token in tokens
+                        else 0
+                    )
+                else:
+                    root = self._session_for_token(tab.root_token, session)
+                    tree_spec = PaneSpec(
+                        kind="leaf", cwd=getattr(root, "cwd", None)
+                    )
+                    active_pane = 0
+                tab_specs.append(
+                    TabSpec(
+                        title=tab.title,
+                        custom_title=bool(tab.custom_title),
+                        active_pane=active_pane,
+                        tree=tree_spec,
+                    )
+                )
+            if not tab_specs:
+                continue
+            spec = getattr(session, "agent_spec", None)
+            agent_id = spec.id if spec is not None else getattr(session, "agent_id", None)
+            sessions.append(
+                SessionSpec(
+                    name=session.name,
+                    agent=agent_id,
+                    active_tab=active_tab_index,
+                    tabs=tab_specs,
+                )
+            )
+        return WorkspaceSnapshot(
+            active_session=active_session_index, sessions=sessions
+        )
+
+    def _save_workspace_now(self) -> bool:
+        if not self._workspace_save_enabled:
+            return False
+        try:
+            snapshot = self._build_workspace_snapshot()
+            return self.workspace_storage.save(snapshot)
+        except Exception:  # pragma: no cover - persistência não pode travar a UI
+            log.exception("Falha ao salvar o workspace")
+            return False
 
     # ====================================================== eventos do manager
     def _on_session_added(self, manager, session) -> None:
@@ -437,6 +813,8 @@ class MainWindow(Gtk.Window):
         # A primeira aba da sessão é a âncora (reaproveita o terminal principal).
         self.tab_manager.register_anchor(session.token, session.token, session.name)
         self._refresh_tab_strip()
+        self._track_auxiliary_session(session)
+        self._schedule_workspace_save()
 
     def _on_session_removed(self, manager, session) -> None:
         self.sidebar.remove_session(session)
@@ -494,8 +872,10 @@ class MainWindow(Gtk.Window):
         if self._active_panel_token in panel_tokens:
             self._active_panel_token = None
         self._refresh_tab_strip()
+        self._schedule_workspace_save()
 
     def _on_active_changed(self, manager, session) -> None:
+        self._schedule_workspace_save()
         if session is None:
             self.sidebar.select(None)
             self.set_title("TermSwarm")
@@ -596,9 +976,11 @@ class MainWindow(Gtk.Window):
         )
         self.panel_manager.set_tab_id(terminal.token, tab.id)
         self._tab_pages[tab.id] = page
+        self._track_auxiliary_session(terminal)
 
         self._refresh_tab_strip()
         self._present_tab(session, tab)
+        self._schedule_workspace_save()
         GLib.idle_add(page.focus_terminal)
 
     def _on_tab_selected(self, tab_id: str) -> None:
@@ -622,6 +1004,7 @@ class MainWindow(Gtk.Window):
             self._present_tab(session, tab)
             self._refresh_tab_strip()
             self._focus_active_terminal()
+        self._schedule_workspace_save()
 
     def _on_tab_rename(self, tab_id: str, title: str) -> None:
         try:
@@ -629,6 +1012,7 @@ class MainWindow(Gtk.Window):
         except (KeyError, ValueError):
             log.debug("Renomeação de aba ignorada: %s", tab_id, exc_info=True)
         self._refresh_tab_strip()
+        self._schedule_workspace_save()
 
     def _on_tab_close_requested(self, tab_id: str) -> None:
         tab = self.tab_manager.get(tab_id)
@@ -689,6 +1073,7 @@ class MainWindow(Gtk.Window):
             self._refresh_tab_strip()
             self._present_tab(session, neighbor)
             self._focus_active_terminal()
+        self._schedule_workspace_save()
 
     def _close_active_tab(self) -> None:
         session = self.manager.active
@@ -740,6 +1125,7 @@ class MainWindow(Gtk.Window):
     def _on_session_updated(self, manager, session) -> None:
         if session is self.manager.active:
             self.set_title(f"{session.name} — TermSwarm")
+        self._schedule_workspace_save()
 
     # ================================================================ ações
     def new_session(self) -> None:
@@ -972,6 +1358,7 @@ class MainWindow(Gtk.Window):
                 page_provider=self._pages.get,
                 on_close_request=self._on_pane_close_clicked,
                 on_focus_change=self._on_workspace_focus,
+                on_layout_change=self._schedule_workspace_save,
             )
             self._workspaces[root_key] = workspace
             self.split_stack.add_named(workspace, root_key)
@@ -979,6 +1366,7 @@ class MainWindow(Gtk.Window):
         panel_session = self.panel_manager.create_panel(
             main_session, tab_id=owner_tab.id
         )
+        self._track_auxiliary_session(panel_session)
         panel_page = TerminalPage(panel_session, self)
         self._pages[panel_session.token] = panel_page
         self._panels[panel_session.token] = panel_page
@@ -988,6 +1376,7 @@ class MainWindow(Gtk.Window):
         if self.tab_manager.active_tab_id(main_session.token) != owner_tab.id:
             self.tab_manager.set_active(owner_tab.id)
         self._present_workspace(root_key)
+        self._schedule_workspace_save()
 
     def _present_workspace(self, parent_token: str) -> None:
         workspace = self._workspaces.get(parent_token)
@@ -998,11 +1387,13 @@ class MainWindow(Gtk.Window):
         if workspace.get_parent() is not self.split_stack:
             self.split_stack.add_named(workspace, parent_token)
         self.split_stack.set_visible_child(workspace)
+        workspace.apply_ratios()
         self._split_mode = True
         self._active_panel_token = workspace.active_token
 
     def _on_workspace_focus(self, token: str) -> None:
         self._active_panel_token = token
+        self._schedule_workspace_save()
 
     def _on_pane_close_clicked(self, token: str) -> None:
         if self.panel_manager is None:
@@ -1027,6 +1418,7 @@ class MainWindow(Gtk.Window):
         """
         if self._closing:
             return
+        self._schedule_workspace_save()
 
         # Saída natural do shell raiz de uma aba extra: fecha a aba completa.
         if kind == "tab-root" or (
@@ -1442,6 +1834,14 @@ class MainWindow(Gtk.Window):
             return
         self._closing = True
         self._cancel_save_timer()
+        self._cancel_workspace_save_timer()
+        self._save_workspace_now()
+        if self._restore_warning_dialog is not None:
+            try:
+                self._restore_warning_dialog.destroy()
+            except Exception:
+                pass
+            self._restore_warning_dialog = None
         if self._first_session_source:
             GLib.source_remove(self._first_session_source)
             self._first_session_source = 0

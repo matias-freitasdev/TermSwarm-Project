@@ -35,6 +35,7 @@ class SplitView(Gtk.Box):
         page_provider: Callable[[str], object],
         on_close_request: Callable[[str], None],
         on_focus_change: Optional[Callable[[str], None]] = None,
+        on_layout_change: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.get_style_context().add_class("split-workspace")
@@ -42,6 +43,7 @@ class SplitView(Gtk.Box):
         self._page_provider = page_provider
         self._on_close_request = on_close_request
         self._on_focus_change = on_focus_change
+        self._on_layout_change = on_layout_change
 
         self.tree = PaneTree(primary_token)
         # token -> frame externo (para alternar a classe de painel ativo)
@@ -52,6 +54,9 @@ class SplitView(Gtk.Box):
         # nid -> (Paned, PaneNode) para restaurar proporções após rebuild
         self._paned_nodes: dict[int, tuple[Gtk.Paned, PaneNode]] = {}
         self._build_generation = 0
+        self._ratios_pending = True
+        self._ratio_idle_source = 0
+        self.connect("size-allocate", self._on_split_size_allocate)
 
         self.rebuild()
 
@@ -93,8 +98,10 @@ class SplitView(Gtk.Box):
         active = self.tree.active_token or self.primary_token
         self._set_active(active)
 
-        # 4) Restaura proporções dos separadores quando houver alocação.
-        GLib.idle_add(self._apply_ratios, generation)
+        # 4) Restaura proporções dos separadores quando houver alocação
+        #    (inclusive ao mapear uma aba que estava oculta na restauração).
+        self._ratios_pending = True
+        self._schedule_ratio_apply()
 
     def _build_node(self, node: PaneNode) -> Gtk.Widget:
         if node.kind == "leaf":
@@ -116,6 +123,7 @@ class SplitView(Gtk.Box):
         paned.pack2(second, resize=True, shrink=False)
         self._paned_nodes[node.nid] = (paned, node)
         paned.connect("notify::position", self._on_paned_position, node)
+        paned.connect("size-allocate", self._on_split_size_allocate)
         return paned
 
     def _build_leaf(self, token: str) -> Gtk.Widget:
@@ -214,6 +222,11 @@ class SplitView(Gtk.Box):
             self.focus_token(token)
         return False
 
+    def restore_tree(self, root: PaneNode, active_token: Optional[str] = None) -> None:
+        """Instala uma árvore restaurada (com proporções) e reconstrói os widgets."""
+        self.tree.install_structure(root, active_token)
+        self.rebuild()
+
     def close_leaf(self, token: str) -> bool:
         """Remove a folha e reconstrói.
 
@@ -229,20 +242,51 @@ class SplitView(Gtk.Box):
         return any(token != self.primary_token for token in self.tree.tokens())
 
     # ----------------------------------------------------------- proporções
+    def apply_ratios(self) -> None:
+        """Reaplica as proporções do modelo quando o workspace é exibido."""
+        self._ratios_pending = True
+        self._schedule_ratio_apply()
+
+    def _schedule_ratio_apply(self) -> None:
+        if self._ratio_idle_source:
+            GLib.source_remove(self._ratio_idle_source)
+            self._ratio_idle_source = 0
+        generation = self._build_generation
+        self._ratio_idle_source = GLib.idle_add(self._apply_ratios, generation)
+
+    def _on_split_size_allocate(self, _widget, _allocation) -> None:
+        if self._ratios_pending:
+            self._schedule_ratio_apply()
+
     def _on_paned_position(self, paned: Gtk.Paned, _pspec, node: PaneNode) -> None:
+        # Durante a restauração de proporções, posições transitórias do
+        # Gtk.Paned não devem sobrescrever o ratio restaurado.
+        if self._ratios_pending:
+            return
         try:
             if node.orientation == HORIZONTAL:
                 total = paned.get_allocated_width()
             else:
                 total = paned.get_allocated_height()
             if total > 1:
+                previous = node.ratio
                 node.ratio = max(0.05, min(0.95, paned.get_position() / total))
+                if (
+                    abs(node.ratio - previous) > 0.0001
+                    and self._on_layout_change is not None
+                ):
+                    try:
+                        self._on_layout_change()
+                    except Exception:  # pragma: no cover - persistência opcional
+                        log.debug("Falha ao notificar mudança de layout", exc_info=True)
         except Exception:  # pragma: no cover - apenas estética
             pass
 
     def _apply_ratios(self, generation: int) -> bool:
-        if generation != self._build_generation:
+        self._ratio_idle_source = 0
+        if generation != self._build_generation or not self._ratios_pending:
             return False
+        all_ready = True
         for paned, node in self._paned_nodes.values():
             try:
                 if node.orientation == HORIZONTAL:
@@ -253,6 +297,10 @@ class SplitView(Gtk.Box):
                     target = int(total * node.ratio)
                     if abs(paned.get_position() - target) > 1:
                         paned.set_position(target)
+                else:
+                    all_ready = False
             except Exception:  # pragma: no cover
                 pass
+        if all_ready:
+            self._ratios_pending = False
         return False

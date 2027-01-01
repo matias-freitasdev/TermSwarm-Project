@@ -65,6 +65,9 @@ def test_saved_file_is_plain_json_with_expected_keys_and_permissions(tmp_path):
         "dont_show_close_confirmation": False,
         "confirm_terminal_deletion": True,
         "theme_name": "default",
+        # Preferência booleana da restauração de workspace (Etapa 1); o
+        # estado em si fica em workspace.json, nunca em settings.json.
+        "restore_workspace": True,
     }
     # Nenhum vestígio de sessões/processos no arquivo.
     for forbidden in ("session", "pid", "command", "process", "token"):

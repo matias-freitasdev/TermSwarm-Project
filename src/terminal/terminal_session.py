@@ -96,6 +96,7 @@ class TerminalSession(GObject.GObject):
         name: str | None = None,
         agent_spec=None,
         initial_command: str | None = None,
+        initial_cwd: str | None = None,
     ) -> None:
         super().__init__()
         self.number = int(number)
@@ -111,7 +112,7 @@ class TerminalSession(GObject.GObject):
         self.integration = integration
         self.process_manager = process_manager
 
-        self.cwd = home
+        self.cwd = self._resolve_initial_cwd(initial_cwd)
         self.pid: int | None = None
         self.start_time: int | None = None
         self.exit_status: int | None = None
@@ -151,6 +152,18 @@ class TerminalSession(GObject.GObject):
         terminal.set_input_enabled(True)
         terminal.set_bold_is_bright(False)
         # As cores sao aplicadas em apply_settings() a partir do tema salvo.
+
+    def _resolve_initial_cwd(self, initial_cwd: str | None) -> str:
+        """Diretório inicial do terminal, com fallback seguro se não existir."""
+        for candidate in (initial_cwd, self.home, "/"):
+            if not candidate:
+                continue
+            try:
+                if os.path.isdir(candidate):
+                    return candidate
+            except OSError:
+                continue
+        return self.home or "/"
 
     def apply_theme_colors(self, theme_name: str | None = None) -> None:
         """Aplica ao VTE as cores de fundo, texto, cursor, seleção e paleta ANSI."""
@@ -198,7 +211,7 @@ class TerminalSession(GObject.GObject):
         envv = [f"{key}={value}" for key, value in launch.env.items()]
         self.terminal.spawn_async(
             Vte.PtyFlags.DEFAULT,
-            self.home,
+            self.cwd,
             launch.argv,
             envv,
             GLib.SpawnFlags.DEFAULT,

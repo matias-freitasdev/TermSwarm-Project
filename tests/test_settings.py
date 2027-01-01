@@ -65,7 +65,10 @@ def test_to_dict_contains_only_visual_preferences():
         "dont_show_close_confirmation",
         "confirm_terminal_deletion",
         "theme_name",
+        "restore_workspace",
     }
+    # Nenhum conteúdo de sessão/processo é guardado em settings.json; a
+    # restauração automática é apenas um booleano de preferência.
     assert "session" not in " ".join(data).lower()
 
 
@@ -155,6 +158,16 @@ def test_from_dict_window_maximized_requires_real_bool():
     assert Settings.from_dict({"window_maximized": False}).window_maximized is False
     for wrong in ("true", "false", 1, 0, None, []):
         assert Settings.from_dict({"window_maximized": wrong}).window_maximized is False
+
+
+def test_restore_workspace_default_e_roundtrip():
+    assert Settings().restore_workspace is True
+    assert Settings.from_dict({}).restore_workspace is True
+    assert Settings.from_dict({"restore_workspace": False}).restore_workspace is False
+    for wrong in ("false", 0, 1, None, []):
+        assert Settings.from_dict({"restore_workspace": wrong}).restore_workspace is True
+    original = Settings(restore_workspace=False, theme_name="forest")
+    assert Settings.from_dict(original.to_dict()) == original
 
 
 def test_clamp():

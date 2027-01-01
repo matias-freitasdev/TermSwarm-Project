@@ -8,6 +8,7 @@ andamento (inclusive os que continuam após a janela ser fechada).
 from __future__ import annotations
 
 import logging
+import os
 import shlex
 import uuid
 from typing import Callable
@@ -71,13 +72,23 @@ class SessionManager(GObject.GObject):
         self._shutdown_notified = False
 
     # ------------------------------------------------------------ criação
-    def create_session(self, agent=None) -> TerminalSession | None:
+    def create_session(
+        self,
+        agent=None,
+        *,
+        initial_cwd: str | None = None,
+        name: str | None = None,
+    ) -> TerminalSession | None:
         """Cria uma sessão, adiciona-a à lista, seleciona-a e inicia o shell.
 
         Com ``agent`` (um :class:`agents.specs.AgentSpec`), prepara e executa o
         CLI real somente se ele estiver instalado; caso contrário retorna
         ``None`` sem criar sessão.  A numeração é monotônica durante toda a
         execução, inclusive entre terminais e sessões de agente.
+
+        ``initial_cwd`` permite restaurar o diretório de trabalho (apenas se
+        existir; caso contrário usa ``home``) e ``name`` preserva um nome
+        personalizado/restaurado da sessão.
         """
         if self.shutting_down:
             return None
@@ -90,20 +101,35 @@ class SessionManager(GObject.GObject):
                 log.info("Agente não instalado; sessão não criada: %s", agent.command)
                 return None
 
+        working_cwd = self.home
+        if initial_cwd:
+            try:
+                if os.path.isdir(initial_cwd):
+                    working_cwd = initial_cwd
+            except OSError:
+                pass
+
         number = self._next_number
         self._next_number += 1
         token = f"{self.instance_id}-{number}"
         prepared = None
         if agent is None:
-            name = f"Terminal {number}"
+            default_name = f"Terminal {number}"
             initial_command = None
         else:
-            name = agent.label
+            default_name = agent.label
             if self.agent_runtime is not None:
-                prepared = self.agent_runtime.prepare_session(agent, token, self.home)
+                prepared = self.agent_runtime.prepare_session(agent, token, working_cwd)
                 initial_command = prepared.command
             else:
                 initial_command = shlex.quote(agent.command)
+
+        custom_name = ""
+        if isinstance(name, str):
+            custom_name = "".join(
+                ch for ch in name if ch >= " " and ch != "\x7f"
+            ).strip()[:256]
+        session_name = custom_name or default_name
 
         session = TerminalSession(
             number=number,
@@ -113,9 +139,10 @@ class SessionManager(GObject.GObject):
             integration=self.integration,
             process_manager=self.process_manager,
             settings=self.settings,
-            name=name,
+            name=session_name,
             agent_spec=agent,
             initial_command=initial_command,
+            initial_cwd=working_cwd,
         )
         self._handlers[session] = [
             session.connect("exited", self._on_session_exited),
@@ -127,7 +154,7 @@ class SessionManager(GObject.GObject):
             try:
                 self.agent_runtime.attach_session(session, prepared)
             except Exception:  # pragma: no cover - proteção do runtime de agentes
-                log.exception("Falha ao registrar sessão de agente %s", name)
+                log.exception("Falha ao registrar sessão de agente %s", session_name)
         log.info("Nova sessão: %s (token=%s)", session.name, token)
         self.emit("session-added", session)
         self.set_active(session)

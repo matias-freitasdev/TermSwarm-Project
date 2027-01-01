@@ -54,6 +54,17 @@ and visual preferences persisted in JSON.
   anchor tab plus optional extra tabs, each one an independent terminal
   root. **Every tab owns its split tree**, so panes in one tab never mix with
   another; switching tabs preserves layouts, processes and scrollback.
+- **Automatic workspace restore:** sessions (name and agent), inner tabs
+  (custom titles and active tab), split trees with orientations and
+  proportions, each terminal's working directory, active panel and active
+  sidebar session are saved to `~/.config/termswarm/workspace.json`
+  atomically and restored on the next launch. Restoration creates new
+  shells/PTYs and reopens configured agents when installed; it never
+  restarts old processes or replays commands. A missing directory falls back
+  to the home directory with a non-blocking notice. Preferences →
+  **Workspaces** has a switch to enable/disable restoration
+  (`restore_workspace`); if restoration fails the previous workspace file
+  is preserved and a standard terminal opens.
 - **Four visual themes:** **Padrão** (the original dark purple), **Galaxy**
   (deep-space blue/violet), **Forest** (emerald) and **Graphite**
   (monochrome gray). Themes restyle the whole window — header, sidebar,
@@ -150,6 +161,7 @@ src/
   config/
     settings.py            Settings, defaults, validation and limits
     storage.py             atomic JSON read/write of preferences
+    workspace.py           workspace model, validation and atomic persistence
     themes.py              centralized design tokens and the four themes
   agents/
     discovery.py           robust CLI lookup (PATH + nvm/fnm/volta/asdf/mise/...)
@@ -186,16 +198,23 @@ Flow summary:
    handlers for `SIGTERM`, `SIGINT` and `SIGHUP` in the GLib loop.
 2. `MainWindow` builds the header (title, "Aa" button and controls) and
    a `Gtk.Paned` with the sidebar and a `Gtk.Stack` of terminal pages.
-3. `SessionManager` creates each `TerminalSession`; the VTE opens
+3. On startup, if `restore_workspace` is enabled and
+   `workspace.json` is valid, the window recreates sessions, inner tabs,
+   split trees (with proportions), working directories and the active
+   tab/panel/session. Invalid JSON or a failed restoration falls back to a
+   standard terminal without overwriting the previous workspace file.
+4. `SessionManager` creates each new `TerminalSession`; the VTE opens
    the PTY and runs the user's shell (`$SHELL` or the passwd shell),
    with `TERM=xterm-256color`, `COLORTERM=truecolor`,
    `TERMSWARM=1` and
    `TERMSWARM_SESSION_ID=<execution-id>-<number>`.
-4. The shell emits OSC 7, updating the current directory in the
+5. The shell emits OSC 7, updating the current directory in the
    sidebar. The VTE handles rendering, colors, Unicode, resizing
    and scrollback.
-5. Visual changes update the interface immediately and are saved
-   with a 400 ms debounce; on close, preferences are saved again.
+6. Visual changes update the interface immediately and are saved
+   with a 400 ms debounce; workspace changes are saved with a 500 ms
+   debounce (and on close) using atomic writes. On close, preferences
+   are saved again.
 
 Process termination protocol (see [Known limitations](#known-limitations)
 for details): `SIGTERM` first, then `SIGHUP` for shells, then
@@ -484,8 +503,7 @@ tree, processes and layout. All shortcuts require the `Ctrl` modifier;
 ## Available settings
 
 Preferences are stored in `~/.config/termswarm/settings.json` (or
-`$XDG_CONFIG_HOME/termswarm/settings.json`), written atomically.
-Only visual keys are stored:
+`$XDG_CONFIG_HOME/termswarm/settings.json`), written atomically, for example:
 
 ```json
 {
@@ -495,13 +513,20 @@ Only visual keys are stored:
   "scrollback_lines": 10000,
   "window_width": 1120,
   "window_height": 720,
-  "window_maximized": false
+  "window_maximized": false,
+  "dont_show_close_confirmation": false,
+  "confirm_terminal_deletion": true,
+  "theme_name": "default",
+  "restore_workspace": true
 }
 ```
 
 Invalid or out-of-range values are normalized on read. No session,
-PID or command information is stored. `font_family` is validated and
-applied from the JSON.
+PID or command information is stored in `settings.json`. The workspace
+organization (sessions, tabs, split trees, ratios, directories, agents,
+custom titles and active selections) lives in a separate versioned
+`workspace.json`; no terminal output or command history is stored.
+`font_family` is validated and applied from the JSON.
 
 ## Project directory structure
 
@@ -548,7 +573,7 @@ python3 -m pytest
 Last run result:
 
 ```
-199 passed, 1 skipped in 11.6s
+383 passed, 1 skipped in 93.73s
 ```
 
 The skipped test is the zsh rcfile syntax test, which only runs if
@@ -558,10 +583,14 @@ bindings already needed to run TermSwarm.
 
 ## Known limitations
 
-- Sessions are not restored after closing or restarting; every run
-  starts with "Terminal 1".
-- No split panes, plugins, own editor, API keys, chat or automatic
-  renaming of terminals.
+- Workspace restoration recreates the environment organization (sessions,
+  tabs, splits, proportions, directories, agents, custom titles and active
+  tab/panel/session), but does not keep running processes alive or restore
+  scrollback/command history. Configured agents are reopened only when their
+  CLI is installed; otherwise the session opens as a normal terminal with a
+  notice. Restoration can be disabled in Preferences → **Workspaces**.
+- No plugins, own editor, API keys, chat or automatic renaming of
+  terminals.
 - The number shortcuts select the 1st, 2nd or 3rd session in the
   sidebar list; later sessions are reachable via the sidebar,
   `Ctrl+Tab` and `Ctrl+Shift+Tab`.
@@ -577,12 +606,11 @@ sessions, sidebar with collapse, New Tab menu with Codex, Claude
 Code, Gemini CLI and OpenCode, per-agent visual identity (real brand
 images), model detection for Codex/Claude/Gemini, quota bars with
 real per-provider data, activity indicators, process termination
-protocol, and persisted visual settings.
+protocol, persisted visual settings and automatic workspace restoration.
 
 **Planned / future work** (not yet implemented):
 
-- Split panes and a plugin system.
-- Session restore after crash/restart.
+- Plugin system.
 - Pure Wayland support.
 - OpenCode model detection (e.g., reading its configuration; no
   reliable CLI command exists today).

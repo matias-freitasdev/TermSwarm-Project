@@ -83,6 +83,7 @@ class Settings:
     dont_show_close_confirmation: bool = False
     confirm_terminal_deletion: bool = True
     theme_name: str = DEFAULT_THEME_NAME
+    restore_workspace: bool = True
 
     def normalized(self) -> "Settings":
         """Retorna uma cópia com todos os valores dentro das faixas válidas."""
@@ -104,6 +105,7 @@ class Settings:
             dont_show_close_confirmation=self.dont_show_close_confirmation,
             confirm_terminal_deletion=self.confirm_terminal_deletion,
             theme_name=theme_name,
+            restore_workspace=bool(self.restore_workspace),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -153,6 +155,9 @@ class Settings:
                 if isinstance(data.get("theme_name"), str)
                 and data.get("theme_name") in THEME_NAMES
                 else defaults.theme_name
+            ),
+            restore_workspace=_as_bool(
+                data.get("restore_workspace"), defaults.restore_workspace
             ),
         )
 

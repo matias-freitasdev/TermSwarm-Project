@@ -154,6 +154,56 @@ def _build_theme_section(parent: Gtk.Window) -> Gtk.Widget:
     return section
 
 
+def _build_workspace_restore_section(parent: Gtk.Window) -> tuple[Gtk.Widget, Gtk.Switch]:
+    """Seção de restauração automática do workspace (Etapa 1)."""
+    section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+    title = Gtk.Label(label="Workspaces", xalign=0.0)
+    title.get_style_context().add_class("dialog-title")
+    section.pack_start(title, False, False, 0)
+
+    desc = Gtk.Label(
+        label=(
+            "Salva abas, divisões, proporções, diretórios e agentes do ambiente "
+            "e restaura tudo ao abrir o TermSwarm novamente."
+        ),
+        xalign=0.0,
+    )
+    desc.get_style_context().add_class("dialog-body")
+    desc.set_line_wrap(True)
+    desc.set_max_width_chars(46)
+    section.pack_start(desc, False, False, 0)
+
+    switch = Gtk.Switch()
+    switch.get_style_context().add_class("switch")
+    settings_obj = getattr(parent, "settings", None)
+    current = getattr(settings_obj, "restore_workspace", None)
+    if current is None:
+        current = get_setting("restore_workspace", True)
+    switch.set_active(bool(current))
+
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    row.pack_start(switch, False, False, 0)
+    hint = Gtk.Label(
+        label="Restaurar workspace ao iniciar" if switch.get_active()
+        else "Não restaurar workspace ao iniciar",
+        xalign=0.0,
+    )
+    hint.get_style_context().add_class("dialog-body")
+    row.pack_start(hint, False, False, 0)
+    section.pack_start(row, False, False, 0)
+
+    def on_notify(_switch, _pspec) -> None:
+        hint.set_text(
+            "Restaurar workspace ao iniciar"
+            if switch.get_active()
+            else "Não restaurar workspace ao iniciar"
+        )
+
+    switch.connect("notify::active", on_notify)
+    return section, switch
+
+
 def show_preferences(parent: Gtk.Window) -> None:
     """Exibe a tela de preferências do TermSwarm."""
     dialog = Gtk.Dialog(
@@ -215,6 +265,13 @@ def show_preferences(parent: Gtk.Window) -> None:
 
     switch.connect("notify::active", on_switch_notify)
 
+    workspace_section, restore_workspace_switch = _build_workspace_restore_section(parent)
+    box.pack_start(workspace_section, False, False, 0)
+
+    separator2 = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+    separator2.get_style_context().add_class("preferences-separator")
+    box.pack_start(separator2, False, False, 0)
+
     # Botões
     buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     buttons.set_halign(Gtk.Align.END)
@@ -229,6 +286,14 @@ def show_preferences(parent: Gtk.Window) -> None:
 
     def on_apply(_button) -> None:
         set_setting("confirm_terminal_deletion", switch.get_active())
+        restore_value = restore_workspace_switch.get_active()
+        set_setting("restore_workspace", restore_value)
+        settings_obj = getattr(parent, "settings", None)
+        if settings_obj is not None:
+            try:
+                settings_obj.restore_workspace = restore_value
+            except Exception:
+                pass
         dialog.response(Gtk.ResponseType.CLOSE)
 
     apply_button.connect("clicked", on_apply)

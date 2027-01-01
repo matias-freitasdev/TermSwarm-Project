@@ -20,6 +20,7 @@ sem servidor gráfico.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -51,6 +52,68 @@ class PaneTree:
             kind="leaf", token=root_token, nid=0
         )
         self.active_token: Optional[str] = root_token
+
+    def install_structure(
+        self, root: Optional[PaneNode], active_token: Optional[str] = None
+    ) -> None:
+        """Substitui a árvore por uma estrutura validada (restauração).
+
+        Reatribui ``nid`` sequencialmente e reconstrói os ponteiros ``parent``.
+        Levanta ``ValueError`` se a estrutura for inválida (split sem dois
+        filhos, orientação desconhecida, token vazio/duplicado etc.), deixando
+        a árvore anterior intacta em caso de erro.
+        """
+        if root is None:
+            self.root = None
+            self.active_token = None
+            self._next_id = 1
+            return
+
+        seen_tokens: set[str] = set()
+        ordered: list[tuple[PaneNode, Optional[PaneNode], int, float | None]] = []
+
+        def validate(node: PaneNode, parent: Optional[PaneNode]) -> None:
+            if not isinstance(node, PaneNode):
+                raise ValueError("nó inválido na árvore")
+            ratio: float | None = None
+            if node.kind == "leaf":
+                if not isinstance(node.token, str) or not node.token:
+                    raise ValueError("folha sem token válido")
+                if node.token in seen_tokens:
+                    raise ValueError(f"token duplicado na árvore: {node.token!r}")
+                seen_tokens.add(node.token)
+            elif node.kind == "split":
+                if node.orientation not in VALID_ORIENTATIONS:
+                    raise ValueError(f"orientação inválida: {node.orientation!r}")
+                if len(node.children) != 2:
+                    raise ValueError("nó split precisa de exatamente dois filhos")
+                try:
+                    raw_ratio = float(node.ratio)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("proporção inválida") from exc
+                if not math.isfinite(raw_ratio):
+                    raise ValueError("proporção inválida")
+                ratio = max(0.05, min(0.95, raw_ratio))
+            else:
+                raise ValueError(f"tipo de nó desconhecido: {node.kind!r}")
+            ordered.append((node, parent, len(ordered), ratio))
+            if node.kind == "split":
+                for child in node.children:
+                    validate(child, node)
+
+        # Só aplica quaisquer mudanças depois que toda a árvore validar.
+        validate(root, None)
+        for node, parent, nid, ratio in ordered:
+            node.nid = nid
+            node.parent = parent
+            if ratio is not None:
+                node.ratio = ratio
+        self.root = root
+        self._next_id = len(ordered)
+        if active_token is not None and active_token in seen_tokens:
+            self.active_token = active_token
+        else:
+            self.active_token = self.first_token()
 
     # ------------------------------------------------------------- consultas
     def _alloc_id(self) -> int:
