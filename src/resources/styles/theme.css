@@ -941,3 +941,127 @@ tooltip {
   border: 1px solid @border_strong;
   border-radius: 6px;
 }
+
+/* ===================================================== Central de Atalhos */
+.shortcuts-window,
+.shortcuts-window.background {
+  background-color: @bg_app;
+  color: @text_primary;
+}
+
+.shortcuts-root {
+  background-color: @bg_app;
+}
+
+.shortcuts-search-wrap {
+  background-color: @bg_header;
+  border-bottom: 1px solid @border;
+}
+
+entry.shortcuts-search {
+  min-height: 34px;
+  border-radius: 8px;
+  background-color: alpha(@text_primary, 0.05);
+  border: 1px solid alpha(@text_primary, 0.10);
+  outline-style: none;
+  outline-width: 0;
+  color: @text_primary;
+  padding: 0 10px;
+}
+
+entry.shortcuts-search:focus {
+  border-color: alpha(@accent, 0.75);
+  outline-style: none;
+  box-shadow: 0 0 0 2px alpha(@accent, 0.18);
+}
+
+.shortcuts-scroll {
+  background-color: transparent;
+}
+
+.shortcuts-content {
+  padding-top: 14px;
+}
+
+.shortcuts-section {
+  background-color: transparent;
+}
+
+.shortcuts-category {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: @accent_soft;
+  padding-bottom: 2px;
+  border-bottom: 1px solid alpha(@accent, 0.28);
+}
+
+.shortcuts-rows {
+  padding-top: 2px;
+}
+
+.shortcut-row {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background-color: alpha(@text_primary, 0.025);
+}
+
+.shortcut-row:hover {
+  background-color: alpha(@accent, 0.10);
+}
+
+.shortcut-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text_primary;
+}
+
+.shortcut-description {
+  font-size: 12px;
+  color: @text_secondary;
+}
+
+.shortcut-context {
+  font-size: 11px;
+  font-style: italic;
+  color: @text_muted;
+}
+
+.shortcut-keys {
+  min-width: 96px;
+}
+
+.shortcut-or {
+  font-size: 10px;
+  color: @text_muted;
+}
+
+.keycap-group {
+  min-height: 22px;
+}
+
+.keycap {
+  min-width: 18px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid alpha(@text_primary, 0.18);
+  border-bottom-width: 2px;
+  background-image: none;
+  background-color: alpha(@text_primary, 0.08);
+  color: @text_primary;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+}
+
+.keycap-separator {
+  color: @text_muted;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.shortcuts-empty {
+  font-size: 13px;
+  color: @text_secondary;
+  padding: 0 24px;
+}

@@ -59,6 +59,10 @@ and visual preferences persisted in JSON.
   (monochrome gray). Themes restyle the whole window — header, sidebar,
   tabs, splits, menus, dialogs, entries, selections and the VTE palette —
   switch instantly without restarting, and the choice is persisted.
+- **Keyboard Shortcuts center:** the `?` button in the header opens a
+  searchable, categorized reference of every shortcut (sessions, tabs,
+  splits, navigation, terminal and app), with keycap styling that follows
+  the active theme.
 - **Robust agent discovery:** Codex, Claude Code, Gemini CLI and OpenCode are
   found even when launched from a desktop `.desktop` entry with a reduced
   `PATH`, including `~/.local/bin`, npm global and every Node version

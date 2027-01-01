@@ -41,6 +41,7 @@ from ui.dialogs import confirm_close_session, show_error  # noqa: E402
 from ui.icons import app_logo_pixbuf, icon_pixbuf  # noqa: E402
 from ui.pane_tree import HORIZONTAL as PANE_HORIZONTAL  # noqa: E402
 from ui.pane_tree import VERTICAL as PANE_VERTICAL  # noqa: E402
+from ui.shortcuts_window import ShortcutsWindow  # noqa: E402
 from ui.sidebar import Sidebar  # noqa: E402
 from ui.split_view import SplitView  # noqa: E402
 from ui.tab_strip import TabStrip  # noqa: E402
@@ -99,6 +100,7 @@ class MainWindow(Gtk.Window):
         self.tab_strip: TabStrip | None = None
         self.panel_manager: PanelManager | None = None
         self._shutdown_finished = False
+        self._shortcuts_window: ShortcutsWindow | None = None
         self._sidebar_collapsed = False
         self.agent_runtime = AgentRuntime(self.runtime_dir, home=self.home)
 
@@ -189,7 +191,53 @@ class MainWindow(Gtk.Window):
         self.appearance_button.set_popover(self._build_appearance_popover())
         header.pack_end(self.appearance_button)
 
+        # Menu Ajuda: entrada para a Central de Atalhos (e futuros itens).
+        self.help_button = Gtk.MenuButton()
+        self.help_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.help_button.set_valign(Gtk.Align.CENTER)
+        self.help_button.get_style_context().add_class("header-menu-btn")
+        self.help_button.set_image(
+            Gtk.Image.new_from_pixbuf(icon_pixbuf("help", 16))
+        )
+        self.help_button.set_tooltip_text("Ajuda")
+        self.help_button.get_accessible().set_name("Ajuda")
+        self.help_button.set_popup(self._build_help_menu())
+        header.pack_end(self.help_button)
+
         self.set_titlebar(header)
+
+    def _build_help_menu(self) -> Gtk.Menu:
+        """Menu Ajuda com a entrada da Central de Atalhos."""
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class("help-menu")
+
+        self.help_shortcuts_item = Gtk.MenuItem(label="Atalhos de teclado")
+        self.help_shortcuts_item.get_accessible().set_name("Atalhos de teclado")
+        self.help_shortcuts_item.connect(
+            "activate", lambda *_: self.show_keyboard_shortcuts()
+        )
+        menu.append(self.help_shortcuts_item)
+
+        menu.show_all()
+        return menu
+
+    def show_keyboard_shortcuts(self) -> ShortcutsWindow:
+        """Abre (ou reapresenta) a Central de Atalhos em instância única."""
+        if self._shortcuts_window is not None:
+            self._shortcuts_window.present()
+            return self._shortcuts_window
+
+        shortcuts_window = ShortcutsWindow(self)
+        self._shortcuts_window = shortcuts_window
+        shortcuts_window.connect(
+            "destroy", self._on_shortcuts_window_destroyed
+        )
+        shortcuts_window.show_all()
+        shortcuts_window.present()
+        return shortcuts_window
+
+    def _on_shortcuts_window_destroyed(self, _window) -> None:
+        self._shortcuts_window = None
 
     def _build_appearance_popover(self) -> Gtk.Popover:
         popover = Gtk.Popover()
