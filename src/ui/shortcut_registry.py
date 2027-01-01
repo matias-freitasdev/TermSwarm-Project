@@ -15,15 +15,28 @@ registro ofereça um matcher reutilizável, sem duplicar listas de teclas.
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field
+from typing import Any, Callable
 
 import gi
 
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk  # noqa: E402
 
+from agents.specs import AGENTS, AGENTS_BY_ID  # noqa: E402
+from config.settings import DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE  # noqa: E402
+from config.themes import THEME_ORDER, THEMES  # noqa: E402
+
 
 # ---------------------------------------------------------------------- tipos
+def _fold_text(value: Any) -> str:
+    """Minúsculas sem acentos, tolerante a valores vazios/ausentes."""
+    text = "" if value is None else str(value)
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
 @dataclass(frozen=True)
 class KeyCombo:
     """Uma combinação de teclas exibível e compatível com eventos reais.
@@ -70,7 +83,11 @@ class KeyCombo:
 
 @dataclass(frozen=True)
 class ShortcutEntry:
-    """Um comando com uma ou mais combinações equivalentes."""
+    """Um comando/atalho com metadados para atalhos e Command Palette.
+
+    Os campos novos são opcionais e acrescentados ao final para manter
+    compatibilidade com construções antigas do registro.
+    """
 
     id: str
     category: str
@@ -79,21 +96,51 @@ class ShortcutEntry:
     combos: tuple[KeyCombo, ...]
     context: str = ""
     keywords: tuple[str, ...] = field(default_factory=tuple)
+    # Categoria visual da Command Palette (ver PALETTE_CATEGORIES).
+    palette_category: str = ""
+    # Predicado opcional de disponibilidade contextual (recebe a janela).
+    availability: Callable[[object], bool] | None = None
+    # Ação/argumento usados pela Command Palette para reutilizar callbacks.
+    action: str = ""
+    argument: object | None = None
+
+    @property
+    def display_shortcut(self) -> str:
+        """Primeira combinação em formato textual (vazio se não houver)."""
+        if not self.combos:
+            return ""
+        return "+".join(self.combos[0].tokens)
+
+    @property
+    def shortcut_labels(self) -> tuple[str, ...]:
+        return tuple("+".join(combo.tokens) for combo in self.combos)
+
+    def is_available(self, context: object | None) -> bool:
+        """Sem contexto, apenas valida o predicado; com contexto, o avalia."""
+        if self.availability is None or context is None:
+            return True
+        try:
+            return bool(self.availability(context))
+        except Exception:
+            return False
 
     def search_text(self, category_label: str) -> str:
+        keywords = " ".join(str(k) for k in (self.keywords or ()))
+        palette_label = PALETTE_CATEGORY_LABELS.get(self.palette_category, "")
         parts = [
             self.title,
             self.description,
             self.context,
             category_label,
-            " ".join(self.keywords),
+            palette_label,
+            keywords,
         ]
         for combo in self.combos:
             # Formas com e sem separador para a busca por combinação.
             parts.append(" ".join(combo.tokens))
             parts.append("+".join(combo.tokens))
             parts.append(combo.key_label)
-        return " ".join(parts).lower()
+        return _fold_text(" ".join(str(part or "") for part in parts))
 
 
 # ------------------------------------------------------------------ categorias
@@ -108,6 +155,202 @@ CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 
 CATEGORY_LABELS: dict[str, str] = dict(CATEGORIES)
+
+# Categorias exigidas pela Command Palette (ordem de exibição).  A Central de
+# Atalhos continua usando CATEGORIES para não alterar a interface existente.
+PALETTE_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("terminal", "Terminal"),
+    ("tabs", "Abas"),
+    ("panes", "Painéis"),
+    ("agents", "Agentes"),
+    ("workspaces", "Workspaces"),
+    ("appearance", "Aparência"),
+    ("settings", "Configurações"),
+)
+PALETTE_CATEGORY_LABELS: dict[str, str] = dict(PALETTE_CATEGORIES)
+_PALETTE_CATEGORY_ORDER: dict[str, int] = {
+    category_id: index
+    for index, (category_id, _label) in enumerate(PALETTE_CATEGORIES)
+}
+
+
+# ------------------------------------------------- disponibilidade contextual
+def _not_closing(context: object) -> bool:
+    return not bool(getattr(context, "_closing", False))
+
+
+def _active_session(context: object):
+    manager = getattr(context, "manager", None)
+    return getattr(manager, "active", None)
+
+
+def _has_active_session(context: object) -> bool:
+    return _not_closing(context) and _active_session(context) is not None
+
+
+def _has_multiple_sessions(context: object) -> bool:
+    if not _not_closing(context):
+        return False
+    manager = getattr(context, "manager", None)
+    sessions = getattr(manager, "sessions", None) or ()
+    return len(sessions) > 1
+
+
+def _active_terminal_page(context: object):
+    getter = getattr(context, "_active_terminal_page", None)
+    if callable(getter):
+        try:
+            return getter()
+        except Exception:
+            return None
+    return None
+
+
+def _has_active_page(context: object) -> bool:
+    return _not_closing(context) and _active_terminal_page(context) is not None
+
+
+def _has_selection(context: object) -> bool:
+    page = _active_terminal_page(context)
+    terminal = getattr(page, "terminal", None)
+    if terminal is None:
+        return False
+    try:
+        return bool(terminal.get_has_selection())
+    except Exception:
+        return False
+
+
+def _active_tab(context: object):
+    session = _active_session(context)
+    tab_manager = getattr(context, "tab_manager", None)
+    if session is None or tab_manager is None:
+        return None
+    try:
+        return tab_manager.active_tab(session.token)
+    except Exception:
+        return None
+
+
+def _has_extra_tab(context: object) -> bool:
+    tab = _active_tab(context)
+    return bool(tab is not None and not getattr(tab, "is_anchor", True))
+
+
+def _has_split_workspace(context: object) -> bool:
+    if not _not_closing(context):
+        return False
+    getter = getattr(context, "_active_workspace", None)
+    if callable(getter):
+        try:
+            workspace = getter()
+            if workspace is not None:
+                return bool(workspace.has_aux_panels())
+        except Exception:
+            pass
+    session = _active_session(context)
+    checker = getattr(context, "session_has_split", None)
+    if session is not None and callable(checker):
+        try:
+            return bool(checker(session))
+        except Exception:
+            return False
+    return False
+
+
+def _has_focused_panel(context: object) -> bool:
+    if not _not_closing(context):
+        return False
+    token = getattr(context, "_active_panel_token", None)
+    panel_manager = getattr(context, "panel_manager", None)
+    if token is None or panel_manager is None:
+        return False
+    checker = getattr(panel_manager, "is_panel", None)
+    if not callable(checker):
+        return False
+    try:
+        return bool(checker(token))
+    except Exception:
+        return False
+
+
+def _workspace_save_available(context: object) -> bool:
+    return _has_active_session(context) and bool(
+        getattr(context, "_workspace_save_enabled", True)
+    )
+
+
+def _agent_available(agent_id: str) -> Callable[[object], bool]:
+    def check(context: object) -> bool:
+        if not _not_closing(context):
+            return False
+        spec = AGENTS_BY_ID.get(agent_id)
+        runtime = getattr(context, "agent_runtime", None)
+        if spec is None or runtime is None:
+            return False
+        checker = getattr(runtime, "is_installed", None)
+        if callable(checker):
+            try:
+                return bool(checker(spec))
+            except Exception:
+                return False
+        finder = getattr(runtime, "find_executable", None)
+        if callable(finder):
+            try:
+                return finder(spec) is not None
+            except Exception:
+                return False
+        return False
+
+    return check
+
+
+def _font_reset_available(context: object) -> bool:
+    settings = getattr(context, "settings", None)
+    if settings is None:
+        return True
+    return int(getattr(settings, "font_size", DEFAULT_FONT_SIZE)) != DEFAULT_FONT_SIZE
+
+
+def _font_available(delta: int | None = None) -> Callable[[object], bool] | None:
+    if delta is None:
+        return None
+
+    def check(context: object) -> bool:
+        settings = getattr(context, "settings", None)
+        if settings is None:
+            return True
+        try:
+            current = int(getattr(settings, "font_size", DEFAULT_FONT_SIZE))
+        except Exception:
+            return True
+        if delta > 0:
+            return current < MAX_FONT_SIZE
+        return current > MIN_FONT_SIZE
+
+    return check
+
+
+def _session_exists(token: str) -> Callable[[object], bool]:
+    def check(context: object) -> bool:
+        manager = getattr(context, "manager", None)
+        sessions = getattr(manager, "sessions", None) or ()
+        return any(getattr(session, "token", None) == token for session in sessions)
+
+    return check
+
+
+def _tab_exists(tab_id: str) -> Callable[[object], bool]:
+    def check(context: object) -> bool:
+        tab_manager = getattr(context, "tab_manager", None)
+        if tab_manager is None:
+            return False
+        try:
+            return tab_manager.get(tab_id) is not None
+        except Exception:
+            return False
+
+    return check
 
 
 # ------------------------------------------------------------- atalhos (fonte)
@@ -132,6 +375,7 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="session.new",
         category="sessions",
+        palette_category="terminal",
         title="Nova sessão",
         description="Cria um novo terminal/sessão principal na barra lateral.",
         combos=(_ks("T", Gdk.KEY_T, Gdk.KEY_t),),
@@ -140,17 +384,21 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="session.close_shift",
         category="sessions",
+        palette_category="terminal",
+        availability=_has_active_session,
         title="Encerrar sessão (atalho direto)",
         description=(
             "Abre o diálogo de encerramento da sessão ativa, mesmo quando há "
             "um programa em primeiro plano."
         ),
         combos=(_ks("W", Gdk.KEY_W, Gdk.KEY_w),),
-        keywords=("fechar", "encerrar", "sessão"),
+        keywords=("fechar", "encerrar", "sessão", "terminal"),
     ),
     ShortcutEntry(
         id="session.close_context",
         category="sessions",
+        palette_category="terminal",
+        availability=_has_active_session,
         title="Encerrar sessão (contextual)",
         description=(
             "No prompt do shell, abre o diálogo de encerramento. Se houver um "
@@ -158,12 +406,14 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
         ),
         combos=(_k("W", Gdk.KEY_W, Gdk.KEY_w),),
         context="Comportamento depende do primeiro plano do terminal.",
-        keywords=("fechar", "encerrar", "ctrl+w"),
+        keywords=("fechar", "encerrar", "ctrl+w", "terminal"),
     ),
     # --------------------------------------------------------------- Abas
     ShortcutEntry(
         id="tab.new",
         category="tabs",
+        palette_category="tabs",
+        availability=_has_active_session,
         title="Nova aba interna",
         description="Cria uma aba interna independente dentro da sessão ativa.",
         combos=(_ks("N", Gdk.KEY_N, Gdk.KEY_n),),
@@ -172,6 +422,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="tab.prev",
         category="tabs",
+        palette_category="tabs",
+        availability=_has_active_session,
         title="Aba anterior",
         description="Ativa a aba interna anterior (navegação circular).",
         combos=(_k("Page Up", Gdk.KEY_Page_Up),),
@@ -180,6 +432,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="tab.next",
         category="tabs",
+        palette_category="tabs",
+        availability=_has_active_session,
         title="Próxima aba",
         description="Ativa a próxima aba interna (navegação circular).",
         combos=(_k("Page Down", Gdk.KEY_Page_Down),),
@@ -188,6 +442,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="tab.close",
         category="tabs",
+        palette_category="tabs",
+        availability=_has_extra_tab,
         title="Fechar aba",
         description=(
             "Fecha a aba interna ativa. A aba âncora (terminal principal) é "
@@ -199,6 +455,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="tab.rename",
         category="tabs",
+        palette_category="tabs",
+        availability=_has_active_session,
         title="Renomear aba",
         description=(
             "Abre a edição inline do título da aba ativa. Pressione Enter para "
@@ -211,6 +469,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="pane.split_vertical",
         category="panes",
+        palette_category="panes",
+        availability=_has_active_page,
         title="Dividir terminal na vertical",
         description=(
             "Cria um novo painel lado a lado com o terminal focado "
@@ -222,6 +482,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="pane.split_horizontal",
         category="panes",
+        palette_category="panes",
+        availability=_has_active_page,
         title="Dividir terminal na horizontal",
         description=(
             "Cria um novo painel empilhado acima/abaixo do terminal focado "
@@ -233,6 +495,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="pane.close",
         category="panes",
+        palette_category="panes",
+        availability=_has_focused_panel,
         title="Fechar painel dividido",
         description=(
             "Encerra o painel split focado e colapsa a divisão, preservando os "
@@ -245,6 +509,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="nav.pane_next",
         category="navigation",
+        palette_category="panes",
+        availability=_has_split_workspace,
         title="Próximo painel",
         description="Move o foco para o próximo painel da aba atual.",
         combos=(_ks("J", Gdk.KEY_J, Gdk.KEY_j),),
@@ -253,6 +519,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="nav.pane_prev",
         category="navigation",
+        palette_category="panes",
+        availability=_has_split_workspace,
         title="Painel anterior",
         description="Move o foco para o painel anterior da aba atual.",
         combos=(_ks("K", Gdk.KEY_K, Gdk.KEY_k),),
@@ -261,6 +529,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="nav.session_next",
         category="navigation",
+        palette_category="terminal",
+        availability=_has_multiple_sessions,
         title="Próxima sessão",
         description="Seleciona a próxima sessão principal (navegação circular).",
         combos=(_k("Tab", Gdk.KEY_Tab),),
@@ -269,6 +539,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="nav.session_prev",
         category="navigation",
+        palette_category="terminal",
+        availability=_has_multiple_sessions,
         title="Sessão anterior",
         description="Seleciona a sessão principal anterior (navegação circular).",
         combos=(
@@ -279,6 +551,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="nav.session_index",
         category="navigation",
+        palette_category="terminal",
+        availability=_has_multiple_sessions,
         title="Ir para a sessão 1, 2 ou 3",
         description="Seleciona diretamente uma das três primeiras sessões.",
         combos=(
@@ -292,6 +566,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="terminal.copy",
         category="terminal",
+        palette_category="terminal",
+        availability=_has_selection,
         title="Copiar",
         description="Copia a seleção de texto do terminal para a área de transferência.",
         combos=(_ks("C", Gdk.KEY_C, Gdk.KEY_c),),
@@ -300,6 +576,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="terminal.paste",
         category="terminal",
+        palette_category="terminal",
+        availability=_has_active_page,
         title="Colar",
         description="Cola o conteúdo da área de transferência no terminal.",
         combos=(_ks("V", Gdk.KEY_V, Gdk.KEY_v),),
@@ -309,6 +587,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="app.font_increase",
         category="app",
+        palette_category="appearance",
+        availability=_font_available(1),
         title="Aumentar fonte",
         description="Aumenta o tamanho da fonte do terminal.",
         combos=(
@@ -323,6 +603,8 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="app.font_decrease",
         category="app",
+        palette_category="appearance",
+        availability=_font_available(-1),
         title="Diminuir fonte",
         description="Diminui o tamanho da fonte do terminal.",
         combos=(
@@ -337,6 +619,7 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
     ShortcutEntry(
         id="app.font_reset",
         category="app",
+        palette_category="appearance",
         title="Restaurar fonte padrão",
         description="Volta o tamanho da fonte para o valor padrão.",
         combos=(
@@ -346,20 +629,320 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
                 shift=None,
             ),
         ),
-        keywords=("fonte", "zoom", "reset", "padrão"),
+        keywords=("fonte", "zoom", "reset", "padrão", "fonte", "tamanho", "reset"),
+    ),
+    ShortcutEntry(
+        id="palette.open",
+        category="app",
+        palette_category="settings",
+        title="Abrir Command Palette",
+        description=(
+            "Abre a central de comandos para buscar e executar rapidamente "
+            "ações do TermSwarm."
+        ),
+        combos=(_ks("P", Gdk.KEY_P, Gdk.KEY_p),),
+        keywords=(
+            "palette", "paleta", "command palette", "comandos", "buscar",
+            "pesquisar", "central de comandos", "atalho",
+        ),
     ),
     ShortcutEntry(
         id="app.dialog_cancel",
         category="app",
+        palette_category="settings",
         title="Cancelar / fechar diálogo",
         description=(
             "Fecha diálogos de confirmação e cancela a edição inline do nome "
             "da aba."
         ),
         combos=(_plain("Esc", Gdk.KEY_Escape),),
-        keywords=("esc", "escape", "cancelar", "fechar", "diálogo"),
+        keywords=("esc", "escape", "cancelar", "fechar", "diálogo", "diálogo", "cancelar", "fechar"),
     ),
 )
+
+
+# ------------------------------------------- comandos adicionais (palette)
+# Ações já existentes no aplicativo, expostas na Command Palette sem atalho
+# próprio.  Todos os callbacks são resolvidos pelo MainWindow (sem reimplementar
+# funcionalidades).  Hosts de teste que não tenham o recurso recebem
+# disponibilidade falsa.
+EXTRA_COMMANDS: tuple[ShortcutEntry, ...] = (
+    # ------------------------------------------------------------ Terminal
+    ShortcutEntry(
+        id="terminal.clear",
+        category="terminal",
+        palette_category="terminal",
+        title="Limpar terminal",
+        description=(
+            "Limpa o conteúdo visível do terminal ativo, preservando o "
+            "processo, o histórico e o prompt."
+        ),
+        combos=(),
+        keywords=("limpar", "clear", "tela", "terminal", "console"),
+        availability=_has_active_page,
+        action="terminal.clear",
+    ),
+    ShortcutEntry(
+        id="terminal.select_all",
+        category="terminal",
+        palette_category="terminal",
+        title="Selecionar tudo no terminal",
+        description="Seleciona todo o conteúdo de texto do terminal ativo.",
+        combos=(),
+        keywords=("selecionar", "tudo", "select all", "terminal", "texto"),
+        availability=_has_active_page,
+        action="terminal.select_all",
+    ),
+    ShortcutEntry(
+        id="terminal.focus",
+        category="terminal",
+        palette_category="terminal",
+        title="Focar terminal ativo",
+        description="Devolve o foco de teclado ao terminal ou painel ativo.",
+        combos=(),
+        keywords=("focar", "foco", "terminal", "painel", "teclado"),
+        availability=_has_active_page,
+        action="terminal.focus",
+    ),
+    # ------------------------------------------------------------ Painéis
+    ShortcutEntry(
+        id="pane.deactivate",
+        category="panes",
+        palette_category="panes",
+        title="Fechar todos os painéis divididos",
+        description=(
+            "Encerra os painéis split da aba ativa e mantém apenas o "
+            "terminal principal da aba."
+        ),
+        combos=(),
+        keywords=("painel", "painéis", "split", "dividir", "fechar", "todos"),
+        availability=_has_split_workspace,
+        action="pane.deactivate",
+    ),
+    # ------------------------------------------------------- Configurações
+    ShortcutEntry(
+        id="settings.preferences",
+        category="settings",
+        palette_category="settings",
+        title="Abrir preferências",
+        description=(
+            "Abre as configurações do TermSwarm para tema, aparência, "
+            "restauração de workspace e confirmações."
+        ),
+        combos=(),
+        keywords=(
+            "configurações", "configuracoes", "preferências", "preferencias",
+            "ajustes", "settings", "abrir",
+        ),
+        action="settings.preferences",
+    ),
+    ShortcutEntry(
+        id="settings.shortcuts",
+        category="settings",
+        palette_category="settings",
+        title="Abrir Central de Atalhos",
+        description=(
+            "Abre a janela pesquisável com todos os atalhos de teclado "
+            "registrados."
+        ),
+        combos=(),
+        keywords=(
+            "atalhos", "atalho", "teclado", "shortcuts", "ajuda", "help",
+            "central de atalhos",
+        ),
+        action="settings.shortcuts",
+    ),
+    # ------------------------------------------------------------ Workspaces
+    ShortcutEntry(
+        id="workspace.save",
+        category="workspaces",
+        palette_category="workspaces",
+        title="Salvar workspace agora",
+        description=(
+            "Salva imediatamente sessões, abas, splits, proporções, "
+            "diretórios, agentes e títulos personalizados no workspace."
+        ),
+        combos=(),
+        keywords=(
+            "workspace", "workspaces", "salvar", "persistir", "gravar",
+            "ambiente", "sessões", "abas", "layout",
+        ),
+        availability=_workspace_save_available,
+        action="workspace.save",
+    ),
+    # ------------------------------------------------------------ Agentes
+    *tuple(
+        ShortcutEntry(
+            id=f"agent.open.{agent.id}",
+            category="agents",
+            palette_category="agents",
+            title=f"Abrir sessão {agent.menu_label}",
+            description=(
+                f"Abre uma nova sessão com o agente {agent.menu_label}"
+                + (f" ({agent.provider_label})" if agent.provider_label else "")
+                + "."
+            ),
+            combos=(),
+            keywords=(
+                "agente", "agent", "abrir", "sessão", "sessao", "nova",
+                agent.id, agent.label, agent.menu_label, agent.command,
+                agent.provider_label,
+            ),
+            availability=_agent_available(agent.id),
+            action="agent.open",
+            argument=agent.id,
+        )
+        for agent in AGENTS
+    ),
+    # ------------------------------------------------------------ Aparência
+    *tuple(
+        ShortcutEntry(
+            id=f"appearance.theme.{theme_id}",
+            category="appearance",
+            palette_category="appearance",
+            title=f"Usar tema {THEMES[theme_id].label}",
+            description=(
+                f"Aplica o tema {THEMES[theme_id].label} em toda a interface "
+                "e nos terminais."
+            ),
+            combos=(),
+            keywords=(
+                "tema", "temas", "theme", "aparência", "aparencia", "visual",
+                "cores", theme_id, THEMES[theme_id].label, "selecionar",
+                "escolher", "trocar",
+            ),
+            action="appearance.theme",
+            argument=theme_id,
+        )
+        for theme_id in THEME_ORDER
+    ),
+    ShortcutEntry(
+        id="appearance.theme.next",
+        category="appearance",
+        palette_category="appearance",
+        title="Alternar para o próximo tema",
+        description="Troca para o próximo tema disponível em sequência.",
+        combos=(),
+        keywords=(
+            "tema", "temas", "theme", "alternar", "trocar", "próximo",
+            "proximo", "ciclo", "aparência", "aparencia",
+        ),
+        action="appearance.next_theme",
+    ),
+)
+
+
+COMMANDS: tuple[ShortcutEntry, ...] = SHORTCUTS + EXTRA_COMMANDS
+
+
+# ------------------------------------------- comandos contextuais dinâmicos
+def _dynamic_session_commands(context: object) -> list[ShortcutEntry]:
+    manager = getattr(context, "manager", None)
+    sessions = list(getattr(manager, "sessions", None) or ())
+    commands: list[ShortcutEntry] = []
+    for session in sessions:
+        token = getattr(session, "token", None)
+        if not token:
+            continue
+        name = str(getattr(session, "name", None) or token)
+        agent_spec = getattr(session, "agent_spec", None)
+        agent_id = getattr(session, "agent_id", None) or getattr(agent_spec, "id", None)
+        agent_label = (
+            getattr(agent_spec, "label", None)
+            or getattr(session, "agent_name", None)
+            or ""
+        )
+        if agent_id:
+            category = "agents"
+            description = (
+                f"Ativa, exibe e foca a sessão de agente {name}"
+                + (f" ({agent_label})" if agent_label else "")
+                + "."
+            )
+            extra_keywords = ("agente", "agent", str(agent_id), str(agent_label))
+        else:
+            category = "terminal"
+            description = f"Ativa, exibe e foca a sessão {name} na barra lateral."
+            extra_keywords = ()
+        commands.append(
+            ShortcutEntry(
+                id=f"session.focus.{token}",
+                category=category,
+                palette_category=category,
+                title=f"Focar sessão: {name}",
+                description=description,
+                combos=(),
+                keywords=(
+                    "sessão", "sessao", "focar", "foco", "selecionar",
+                    "acessar", "ir para", "sidebar", "terminal", name,
+                    *extra_keywords,
+                ),
+                availability=_session_exists(str(token)),
+                action="session.focus",
+                argument=str(token),
+            )
+        )
+    return commands
+
+
+def _dynamic_tab_commands(context: object) -> list[ShortcutEntry]:
+    session = _active_session(context)
+    tab_manager = getattr(context, "tab_manager", None)
+    if session is None or tab_manager is None:
+        return []
+    try:
+        tabs = list(tab_manager.tabs_for(session.token))
+    except Exception:
+        return []
+    if len(tabs) <= 1:
+        return []
+    session_name = str(getattr(session, "name", None) or "")
+    commands: list[ShortcutEntry] = []
+    for tab in tabs:
+        tab_id = getattr(tab, "id", None)
+        if not tab_id:
+            continue
+        title = str(getattr(tab, "title", None) or tab_id)
+        commands.append(
+            ShortcutEntry(
+                id=f"tab.focus.{tab_id}",
+                category="tabs",
+                palette_category="tabs",
+                title=f"Focar aba: {title}",
+                description=f"Ativa e exibe a aba {title} da sessão {session_name}.",
+                combos=(),
+                keywords=(
+                    "aba", "abas", "tab", "focar", "foco", "alternar",
+                    "selecionar", "ir para", title, session_name,
+                ),
+                availability=_tab_exists(str(tab_id)),
+                action="tab.focus",
+                argument=str(tab_id),
+            )
+        )
+    return commands
+
+
+def context_commands(context: object | None) -> tuple[ShortcutEntry, ...]:
+    """Todos os comandos (estáticos + contextuais) para uma janela."""
+    entries = list(COMMANDS)
+    if context is not None:
+        entries.extend(_dynamic_session_commands(context))
+        entries.extend(_dynamic_tab_commands(context))
+    return tuple(entries)
+
+
+def _sort_palette_entries(
+    entries: list[ShortcutEntry] | tuple[ShortcutEntry, ...],
+) -> list[ShortcutEntry]:
+    indexed = list(enumerate(entries))
+    indexed.sort(
+        key=lambda pair: (
+            _PALETTE_CATEGORY_ORDER.get(pair[1].palette_category, 999),
+            pair[0],
+        )
+    )
+    return [entry for _index, entry in indexed]
 
 
 # ------------------------------------------------------------- consultas
@@ -374,17 +957,28 @@ def get_entry(entry_id: str) -> ShortcutEntry | None:
     return None
 
 
+def get_command(command_id: str) -> ShortcutEntry | None:
+    """Busca um comando (atalho ou comando adicional) pelo id."""
+    for entry in COMMANDS:
+        if entry.id == command_id:
+            return entry
+    return None
+
+
 _MODIFIER_TOKENS = {"ctrl", "control", "shift", "alt", "cmd", "meta", "super"}
 
 
 def normalize_query(query: str) -> str:
-    """Normaliza a busca: minúsculas, '+' vira espaço, espaços colapsados."""
-    text = (query or "").lower().replace("+", " ")
+    """Normaliza a busca: minúsculas sem acentos, '+' vira espaço."""
+    text = _fold_text(query).replace("+", " ")
     return " ".join(text.split())
 
 
 def _combo_token_sets(entry: ShortcutEntry) -> list[set[str]]:
-    return [{token.lower() for token in combo.tokens} for combo in entry.combos]
+    return [
+        {_fold_text(token) for token in combo.tokens}
+        for combo in entry.combos
+    ]
 
 
 def _matches_chord(entry: ShortcutEntry, query_tokens: list[str]) -> bool:
@@ -409,30 +1003,74 @@ def entry_matches(entry: ShortcutEntry, query: str) -> bool:
     if any(token in _MODIFIER_TOKENS for token in tokens):
         return _matches_chord(entry, tokens)
 
-    # Busca textual por nome/descrição/categoria e também pelos keycaps.
-    text_haystack = " ".join(
-        [
-            entry.title,
-            entry.description,
-            entry.context,
-            CATEGORY_LABELS.get(entry.category, ""),
-            " ".join(entry.keywords),
-            " ".join(
-                token
-                for combo in entry.combos
-                for token in combo.tokens
-            ),
-        ]
-    ).lower()
-    text_haystack = " ".join(text_haystack.split())
-    compact_haystack = text_haystack.replace(" ", "")
-
-    return all(
-        token in text_haystack or token in compact_haystack
-        for token in tokens
+    # Busca textual por nome/descrição/categoria/keywords e também pelos
+    # keycaps.  Aceita descrição vazia/ausente sem quebrar o filtro.
+    keywords = " ".join(str(k) for k in (entry.keywords or ()))
+    text_haystack = _fold_text(
+        " ".join(
+            [
+                str(entry.title or ""),
+                str(entry.description or ""),
+                str(entry.context or ""),
+                CATEGORY_LABELS.get(entry.category, ""),
+                PALETTE_CATEGORY_LABELS.get(entry.palette_category, ""),
+                keywords,
+                " ".join(
+                    token
+                    for combo in entry.combos
+                    for token in combo.tokens
+                ),
+            ]
+        )
     )
+    text_haystack = " ".join(text_haystack.split())
+    words = text_haystack.split()
+
+    def _token_matches(token: str) -> bool:
+        if token in text_haystack:
+            return True
+        # Também aceita consulta sem espaços para combinações/keycaps
+        # ("ctrlshiftp"), mas apenas a partir do início de uma palavra para
+        # evitar falsos positivos atravessando fronteiras ("mantém apenas").
+        for start in range(len(words)):
+            joined = ""
+            for word in words[start:]:
+                joined += word
+                if joined.startswith(token):
+                    return True
+                if len(joined) >= len(token):
+                    break
+        return False
+
+    return all(_token_matches(token) for token in tokens)
 
 
 def search_shortcuts(query: str) -> tuple[ShortcutEntry, ...]:
-    """Filtra entradas por texto da descrição ou da combinação de teclas."""
+    """Filtra entradas de atalho por texto/descrição/combinação."""
     return tuple(e for e in SHORTCUTS if entry_matches(e, query))
+
+
+def available_commands(
+    context: object | None = None,
+    *,
+    entries: tuple[ShortcutEntry, ...] | list[ShortcutEntry] | None = None,
+) -> tuple[ShortcutEntry, ...]:
+    """Comandos disponíveis no contexto atual, ordenados por categoria."""
+    source = entries if entries is not None else context_commands(context)
+    filtered = [
+        entry
+        for entry in source
+        if context is None or entry.is_available(context)
+    ]
+    return tuple(_sort_palette_entries(filtered))
+
+
+def search_commands(
+    query: str = "",
+    *,
+    context: object | None = None,
+    entries: tuple[ShortcutEntry, ...] | list[ShortcutEntry] | None = None,
+) -> tuple[ShortcutEntry, ...]:
+    """Filtra comandos (registro + contextuais) para a Command Palette."""
+    source = available_commands(context, entries=entries)
+    return tuple(entry for entry in source if entry_matches(entry, query))

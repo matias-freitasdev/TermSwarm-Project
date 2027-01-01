@@ -12,7 +12,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from config.themes import normalize_theme_id  # noqa: E402
+from config.themes import THEME_ORDER, normalize_theme_id  # noqa: E402
 from config.settings import (  # noqa: E402
     DEFAULT_FONT_SIZE,
     MAX_FONT_SIZE,
@@ -49,10 +49,15 @@ from terminal.shell_integration import (  # noqa: E402
     ShellIntegration,
     detect_user_shell,
 )
+from ui.command_palette import CommandPalette  # noqa: E402
 from ui.dialogs import confirm_close_session, show_error  # noqa: E402
 from ui.icons import app_logo_pixbuf, icon_pixbuf  # noqa: E402
 from ui.pane_tree import HORIZONTAL as PANE_HORIZONTAL  # noqa: E402
 from ui.pane_tree import VERTICAL as PANE_VERTICAL  # noqa: E402
+from ui.shortcut_registry import (  # noqa: E402
+    ShortcutEntry,
+    available_commands,
+)
 from ui.shortcuts_window import ShortcutsWindow  # noqa: E402
 from ui.sidebar import Sidebar  # noqa: E402
 from ui.split_view import SplitView  # noqa: E402
@@ -133,6 +138,10 @@ class MainWindow(Gtk.Window):
         self._shutdown_finished = False
         self._shortcuts_window: ShortcutsWindow | None = None
         self._sidebar_collapsed = False
+        self.command_palette: CommandPalette | None = None
+        self.palette_backdrop: Gtk.EventBox | None = None
+        self._palette_open = False
+        self._palette_previous_focus = None
         self.agent_runtime = AgentRuntime(self.runtime_dir, home=self.home)
 
         self.set_wmclass("termswarm", "TermSwarm")
@@ -391,7 +400,41 @@ class MainWindow(Gtk.Window):
             clamp(self.settings.sidebar_width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
         )
         self.paned.connect("notify::position", self._on_paned_position)
-        self.add(self.paned)
+
+        # Command Palette (Etapa 2): overlay sobre a interface existente.  O
+        # backdrop captura cliques fora da palette e fecha o overlay.
+        self.overlay = Gtk.Overlay()
+        self.overlay.add(self.paned)
+
+        self.palette_backdrop = Gtk.EventBox()
+        self.palette_backdrop.get_style_context().add_class(
+            "command-palette-backdrop"
+        )
+        self.palette_backdrop.set_hexpand(True)
+        self.palette_backdrop.set_vexpand(True)
+        self.palette_backdrop.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.palette_backdrop.connect(
+            "button-press-event", self._on_palette_backdrop_press
+        )
+        self.palette_backdrop.set_no_show_all(True)
+        self.palette_backdrop.hide()
+        self.overlay.add_overlay(self.palette_backdrop)
+
+        self.command_palette = CommandPalette(
+            on_execute=self._execute_palette_command,
+            on_close=self._on_palette_close_requested,
+        )
+        self.command_palette.set_valign(Gtk.Align.START)
+        self.command_palette.set_halign(Gtk.Align.CENTER)
+        self.command_palette.set_margin_top(56)
+        self.command_palette.set_margin_start(16)
+        self.command_palette.set_margin_end(16)
+        self.command_palette.set_margin_bottom(16)
+        self.command_palette.set_no_show_all(True)
+        self.command_palette.hide()
+        self.overlay.add_overlay(self.command_palette)
+
+        self.add(self.overlay)
 
     def _init_manager(self) -> None:
         integration = ShellIntegration(self.runtime_dir / "shell", home=self.home)
@@ -1677,6 +1720,8 @@ class MainWindow(Gtk.Window):
         # ela tenha sido comprimida temporariamente pela janela estreita.
         if not self._closing:
             GLib.idle_add(self._reapply_sidebar_position)
+            if self._palette_open:
+                self._update_palette_max_height()
         return False
 
     def _reapply_sidebar_position(self) -> bool:
@@ -1712,6 +1757,216 @@ class MainWindow(Gtk.Window):
             GLib.source_remove(self._save_source)
             self._save_source = 0
 
+    # ===================================================== command palette
+    def open_command_palette(self) -> bool:
+        """Abre a Command Palette com os comandos disponíveis no contexto."""
+        if self._closing or self.command_palette is None:
+            return False
+        if self._palette_open:
+            self.command_palette.search_entry.grab_focus()
+            return False
+        self._palette_previous_focus = self.get_focus()
+        # O comando de abertura da própria palette permanece registrado (e
+        # disponível na Central de Atalhos), mas não se auto-oferece dentro
+        # dela.  Os demais comandos vêm todos do registro central.
+        entries = tuple(
+            entry for entry in available_commands(self)
+            if entry.id != "palette.open"
+        )
+        self._palette_open = True
+        if self.palette_backdrop is not None:
+            self.palette_backdrop.set_no_show_all(True)
+            self.palette_backdrop.show()
+        self._update_palette_max_height()
+        self.command_palette.present(entries)
+        return True
+
+    def _update_palette_max_height(self) -> None:
+        if self.command_palette is None:
+            return
+        _width, height = self.get_size()
+        if height <= 1:
+            height = int(getattr(self.settings, "window_height", 720))
+        # Reserva espaço para cabeçalho, campo de busca, rodapé e margens.
+        self.command_palette.set_max_list_height(
+            max(120, min(360, height - 230))
+        )
+
+    def close_command_palette(self, restore_focus: bool = True) -> bool:
+        """Fecha a Command Palette e opcionalmente restaura o foco anterior."""
+        if not self._palette_open or self.command_palette is None:
+            return False
+        self._palette_open = False
+        self.command_palette.mark_closed()
+        self.command_palette.hide()
+        if self.palette_backdrop is not None:
+            self.palette_backdrop.hide()
+        if restore_focus:
+            self._restore_palette_focus()
+        return True
+
+    def _on_palette_close_requested(self, restore_focus: bool = True) -> None:
+        self.close_command_palette(bool(restore_focus))
+
+    def _on_palette_backdrop_press(self, _widget, _event) -> bool:
+        if self._palette_open:
+            self.close_command_palette(True)
+            return True
+        return False
+
+    @staticmethod
+    def _is_widget_within(widget, ancestor) -> bool:
+        current = widget
+        while current is not None:
+            if current is ancestor:
+                return True
+            current = current.get_parent()
+        return False
+
+    def _restore_palette_focus(self) -> None:
+        target = self._palette_previous_focus
+        self._palette_previous_focus = None
+        if target is not None and self.command_palette is not None:
+            try:
+                if (
+                    target is not self.command_palette
+                    and not self._is_widget_within(target, self.command_palette)
+                    and target.get_visible()
+                ):
+                    target.grab_focus()
+                    return
+            except Exception:
+                pass
+        self._focus_active_terminal()
+
+    def _restore_focus_after_palette_execution(self) -> bool:
+        focus = self.get_focus()
+        palette = self.command_palette
+        invalid = (
+            focus is None
+            or not focus.get_visible()
+            or (
+                palette is not None
+                and self._is_widget_within(focus, palette)
+            )
+        )
+        if invalid:
+            self._restore_palette_focus()
+        else:
+            self._palette_previous_focus = None
+        return False
+
+    def _execute_palette_command(self, entry: ShortcutEntry) -> bool:
+        """Executa um comando reutilizando os callbacks já existentes."""
+        if self._palette_open:
+            self.close_command_palette(False)
+        action = entry.action or entry.id
+        try:
+            return self._dispatch_palette_command(action, entry.argument)
+        finally:
+            GLib.idle_add(self._restore_focus_after_palette_execution)
+
+    def _dispatch_palette_command(self, action: str, argument) -> bool:
+        if action == "session.new":
+            self.new_session()
+        elif action in (
+            "session.close_shift",
+            "session.close_context",
+            "session.close",
+        ):
+            self.request_close_active()
+        elif action == "tab.new":
+            self.new_tab()
+        elif action == "tab.prev":
+            self._cycle_active_tab(-1)
+        elif action == "tab.next":
+            self._cycle_active_tab(1)
+        elif action == "tab.close":
+            self._close_active_tab()
+        elif action == "tab.rename":
+            self._rename_active_tab()
+        elif action == "pane.split_vertical":
+            self.split_focused_vertical()
+        elif action == "pane.split_horizontal":
+            self.split_focused_horizontal()
+        elif action == "pane.close":
+            self.close_focused_panel()
+        elif action == "nav.pane_next":
+            self.focus_next_panel()
+        elif action == "nav.pane_prev":
+            self.focus_previous_panel()
+        elif action == "nav.session_next":
+            self.manager.select_next()
+        elif action == "nav.session_prev":
+            self.manager.select_previous()
+        elif action == "nav.session_index":
+            self.manager.select_index(0)
+        elif action == "terminal.copy":
+            self.copy_active()
+        elif action == "terminal.paste":
+            self.paste_active()
+        elif action == "terminal.clear":
+            page = self._active_terminal_page()
+            if page is not None:
+                page._clear_terminal()
+        elif action == "terminal.select_all":
+            page = self._active_terminal_page()
+            if page is not None:
+                page.terminal.select_all()
+        elif action == "terminal.focus":
+            self._focus_active_terminal()
+        elif action == "pane.deactivate":
+            self.deactivate_split()
+        elif action == "app.font_increase":
+            self.change_font_size(1)
+        elif action == "app.font_decrease":
+            self.change_font_size(-1)
+        elif action == "app.font_reset":
+            self.reset_font_size()
+        elif action == "palette.open":
+            # A própria palette já está abrindo; não reabrir em recursão.
+            return True
+        elif action == "app.dialog_cancel":
+            # O fechamento da palette já cumpre o cancelamento contextual.
+            return True
+        elif action == "settings.preferences":
+            self._on_config_clicked()
+        elif action == "settings.shortcuts":
+            self.show_keyboard_shortcuts()
+        elif action == "workspace.save":
+            if not self._save_workspace_now():
+                raise RuntimeError("Não foi possível salvar o workspace")
+        elif action == "agent.open":
+            spec = AGENTS_BY_ID.get(str(argument))
+            if spec is None:
+                raise ValueError(f"Agente desconhecido: {argument!r}")
+            self.new_agent_session(spec)
+        elif action == "appearance.theme":
+            if not self.apply_theme(str(argument)):
+                raise RuntimeError(f"Tema não pôde ser aplicado: {argument!r}")
+        elif action == "appearance.next_theme":
+            current = normalize_theme_id(self.settings.theme_name)
+            next_id = THEME_ORDER[(THEME_ORDER.index(current) + 1) % len(THEME_ORDER)]
+            if not self.apply_theme(next_id):
+                raise RuntimeError(f"Tema não pôde ser aplicado: {next_id!r}")
+        elif action == "session.focus":
+            token = str(argument)
+            session = next(
+                (s for s in self.manager.sessions if s.token == token), None
+            )
+            if session is None:
+                raise LookupError(f"Sessão inexistente: {token!r}")
+            self.manager.set_active(session)
+            self._focus_active_terminal()
+        elif action == "tab.focus":
+            tab_id = str(argument)
+            if self.tab_manager.get(tab_id) is None:
+                raise LookupError(f"Aba inexistente: {tab_id!r}")
+            self._on_tab_selected(tab_id)
+        else:
+            raise ValueError(f"Comando desconhecido na palette: {action!r}")
+        return True
+
     # ========================================================== atalhos
     def _on_key_press(self, widget, event) -> bool:
         if self._closing:
@@ -1721,8 +1976,42 @@ class MainWindow(Gtk.Window):
         shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
         alt = bool(state & Gdk.ModifierType.MOD1_MASK)
         keyval = event.keyval
+
+        # Com a palette aberta, navegação/execução/cancelamento pertencem a
+        # ela; nenhum atalho global vaza para o terminal.
+        if self._palette_open and self.command_palette is not None:
+            palette = self.command_palette
+            if keyval == Gdk.KEY_Escape:
+                self.close_command_palette(True)
+                return True
+            if keyval in (Gdk.KEY_Down, Gdk.KEY_Page_Down):
+                palette.move_selection(1)
+                return True
+            if keyval in (Gdk.KEY_Up, Gdk.KEY_Page_Up):
+                palette.move_selection(-1)
+                return True
+            if keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                backwards = bool(state & Gdk.ModifierType.SHIFT_MASK) or (
+                    keyval == Gdk.KEY_ISO_Left_Tab
+                )
+                palette.move_selection(-1 if backwards else 1)
+                return True
+            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                palette.execute_selected()
+                return True
+            if not ctrl and not alt:
+                if palette.search_entry.is_focus():
+                    return False
+                palette.search_entry.grab_focus()
+                return True
+            return True
+
         if not ctrl or alt:
             return False
+
+        if shift and keyval in (Gdk.KEY_P, Gdk.KEY_p):
+            self.open_command_palette()
+            return True
 
         if shift and keyval in (Gdk.KEY_T, Gdk.KEY_t):
             self.new_session()
@@ -1832,6 +2121,8 @@ class MainWindow(Gtk.Window):
         """Inicia o fechamento completo: salva preferências e encerra sessões."""
         if self._closing:
             return
+        if self._palette_open:
+            self.close_command_palette(False)
         self._closing = True
         self._cancel_save_timer()
         self._cancel_workspace_save_timer()

@@ -25,12 +25,13 @@ PyGObject + VTE 2.91.
 11. [Creating sessions of Codex, Claude Code, Gemini CLI and OpenCode](#creating-sessions-of-codex-claude-code-gemini-cli-and-opencode)
 12. [Quota bar and per-provider limitations](#quota-bar-and-per-provider-limitations)
 13. [Keyboard shortcuts](#keyboard-shortcuts)
-14. [Available settings](#available-settings)
-15. [Project directory structure](#project-directory-structure)
-16. [Running the tests](#running-the-tests)
-17. [Known limitations](#known-limitations)
-18. [Roadmap](#roadmap)
-19. [Contributing and license](#contributing-and-license)
+14. [Command Palette](#command-palette)
+15. [Available settings](#available-settings)
+16. [Project directory structure](#project-directory-structure)
+17. [Running the tests](#running-the-tests)
+18. [Known limitations](#known-limitations)
+19. [Roadmap](#roadmap)
+20. [Contributing and license](#contributing-and-license)
 
 ## Description
 
@@ -74,6 +75,12 @@ and visual preferences persisted in JSON.
   searchable, categorized reference of every shortcut (sessions, tabs,
   splits, navigation, terminal and app), with keycap styling that follows
   the active theme.
+- **Command Palette (`Ctrl+Shift+P`):** a compact overlay integrated into the
+  main window with real-time search (name, description, category, keywords
+  and shortcuts), keyboard navigation and contextual command availability.
+  It is sourced from the same central shortcut registry and reuses existing
+  callbacks instead of duplicating features; its styles follow the active
+  theme.
 - **Robust agent discovery:** Codex, Claude Code, Gemini CLI and OpenCode are
   found even when launched from a desktop `.desktop` entry with a reduced
   `PATH`, including `~/.local/bin`, npm global and every Node version
@@ -495,10 +502,44 @@ explicitly `unavailable`.
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next inner tab (cyclic) |
 | `Ctrl+Shift+F4` | Close the active inner tab (anchor tab protected) |
 | `Ctrl+Shift+R` | Rename the active inner tab inline |
+| `Ctrl+Shift+P` | Open the Command Palette |
 
 Split panes and inner tabs are independent: each tab keeps its own split
 tree, processes and layout. All shortcuts require the `Ctrl` modifier;
 `Alt` disables the window shortcut handler so combinations can reach TUIs.
+
+## Command Palette
+
+Press `Ctrl+Shift+P` to open the Command Palette as a compact overlay centered
+over the current window, without replacing or rebuilding the main interface.
+The search field receives focus automatically and filters commands in real
+time, case- and accent-insensitively, by command name, description, category,
+keywords and shortcut (for example `tema`, `dividir`, `configurações` or
+`Ctrl+Shift+E`). Results show the command name, short description, a discrete
+category label and keycaps for the configured shortcut; commands without a
+dedicated shortcut are also available. If nothing matches, an empty state is
+shown instead of leaving a stale selection.
+
+Navigation uses `↑`/`↓` (also `Page Up`/`Page Down` and `Tab`/`Shift+Tab`),
+`Enter` executes the selected command and `Esc`, clicking outside or a
+successful execution closes the palette. Keyboard focus returns to the
+previous widget (normally the active terminal) or to the appropriate
+component after the command runs. While the palette is open, global shortcuts
+and navigation keys do not leak to the terminal.
+
+Commands are grouped into the required categories: **Terminal**, **Abas**,
+**Painéis**, **Agentes**, **Workspaces**, **Aparência** and
+**Configurações**. The catalog comes from `src/ui/shortcut_registry.py`, so
+the palette and the Keyboard Shortcuts center share the same metadata and
+shortcut definitions; changing an existing shortcut there updates both
+places. Only actions that already exist in TermSwarm are exposed, and
+context-dependent commands (session/tab focus, close tab, split panes,
+copy/clear/focus terminal, installed agents, save workspace, themes,
+preferences and shortcuts) are hidden when unavailable in the current
+context. Executing a command dispatches to the existing callback, runs once
+and handles errors without duplicating actions.
+
+## Available settings
 
 ## Available settings
 
@@ -551,9 +592,15 @@ src/
     process_manager.py      collect and terminate asynchronously via /proc + GLib
     cwd_tracker.py          OSC 7 parser and formatting with ~
   ui/
-    main_window.py          window, header, shortcuts, popover, paned, closing
+    main_window.py          window, header, shortcuts, palette overlay, closing
+    command_palette.py      Command Palette overlay widget (search/navigation)
+    shortcut_registry.py    central command/shortcut metadata and availability
+    shortcuts_window.py     searchable Keyboard Shortcuts center
+    preferences.py          preferences dialog and theme picker
     sidebar.py / session_item.py  session list, rows, activity indicator
     terminal_view.py        terminal page with VTE, scrollbar and context menu
+    pane_tree.py / split_view.py  split tree model and GTK renderer
+    tab_strip.py            inner-tab bar with inline rename
     dialogs.py              confirm/close dialogs and errors
     theme.py / icons.py     CSS loading and cached SVG icon loading
   resources/
@@ -573,7 +620,7 @@ python3 -m pytest
 Last run result:
 
 ```
-383 passed, 1 skipped in 93.73s
+406 passed, 1 skipped in 102.58s
 ```
 
 The skipped test is the zsh rcfile syntax test, which only runs if
@@ -591,6 +638,10 @@ bindings already needed to run TermSwarm.
   notice. Restoration can be disabled in Preferences → **Workspaces**.
 - No plugins, own editor, API keys, chat or automatic renaming of
   terminals.
+- The Command Palette only exposes actions that already exist in the
+  application. There is no manual workspace restore action (restoration is
+  automatic on startup and workspace saving is available from the palette)
+  and no panel-maximize action; the palette does not add those features.
 - The number shortcuts select the 1st, 2nd or 3rd session in the
   sidebar list; later sessions are reachable via the sidebar,
   `Ctrl+Tab` and `Ctrl+Shift+Tab`.

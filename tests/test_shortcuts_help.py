@@ -232,6 +232,7 @@ def _install_spies(win):
         "app.font_increase": MagicMock(),
         "app.font_decrease": MagicMock(),
         "app.font_reset": MagicMock(),
+        "palette.open": MagicMock(),
     }
     win.new_session = spies["session.new"]
     win.request_close_active = MagicMock()
@@ -251,6 +252,7 @@ def _install_spies(win):
     win.paste_active = spies["terminal.paste"]
     win.change_font_size = spies["app.font_increase"]
     win.reset_font_size = spies["app.font_reset"]
+    win.open_command_palette = spies["palette.open"]
     win.manager.select_next = spies["nav.session_next"]
     win.manager.select_previous = spies["nav.session_prev"]
     win.manager.select_index = spies["nav.session_index"]
