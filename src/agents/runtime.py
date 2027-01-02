@@ -25,11 +25,26 @@ from agents.collectors import (  # noqa: E402
     CodexFetchResult,
     fetch_codex_rate_limits,
 )
+from agents.events import (  # noqa: E402
+    AUTHORIZATION_RESOLVED,
+    AgentEvent,
+    EventDeduplicator,
+    JsonlEventWatcher,
+)
 from agents.models import (  # noqa: E402
     CodexModelWatcher,
     GeminiModelWatcher,
     format_codex_model,
     format_gemini_model,
+)
+from agents.notification_hooks import (  # noqa: E402
+    claude_hooks_config,
+    create_session_event_file,
+    gemini_hooks_config,
+    opencode_config_env,
+    prepare_gemini_private_home,
+    write_opencode_plugin,
+    write_recorder_script,
 )
 from agents.quota import (  # noqa: E402
     CLAUDE_SOURCE,
@@ -89,6 +104,9 @@ class PreparedAgent:
     claude_script_path: Path | None = None
     gemini_session_id: str | None = None
     model_watcher: Any | None = None
+    event_watcher: Any | None = None
+    event_path: Path | None = None
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -100,6 +118,8 @@ class _SessionEntry:
     claude_signature: tuple[int, int] | None = None
     claude_last_check: float = 0.0
     watcher_last_check: float = 0.0
+    event_watcher: Any | None = None
+    event_last_check: float = 0.0
 
 
 class AgentRuntime(GObject.GObject):
@@ -109,6 +129,7 @@ class AgentRuntime(GObject.GObject):
 
     __gsignals__ = {
         "quota-changed": (GObject.SignalFlags.RUN_LAST, None, (str, object)),
+        "agent-event": (GObject.SignalFlags.RUN_LAST, None, (object,)),
     }
 
     def __init__(
@@ -135,6 +156,7 @@ class AgentRuntime(GObject.GObject):
         self._sessions: dict[str, _SessionEntry] = {}
         self._snapshots: dict[str, QuotaSnapshot] = {}
         self._claimed_codex: set[str] = set()
+        self._event_deduplicator = EventDeduplicator()
 
         self._codex_inflight = False
         self._codex_last_attempt: float | None = None
@@ -160,10 +182,6 @@ class AgentRuntime(GObject.GObject):
         else:
             base = Path(self.home) / ".codex"
         return base / "sessions"
-
-    def _gemini_tmp_dir(self) -> Path:
-        gemini_home = self._env.get("GEMINI_CLI_HOME") or self.home
-        return Path(os.path.expanduser(gemini_home)) / ".gemini" / "tmp"
 
     def find_executable(self, spec: AgentSpec) -> str | None:
         # Descoberta robusta e única (PATH do ambiente + diretórios comuns e
@@ -242,10 +260,16 @@ class AgentRuntime(GObject.GObject):
                 model_watcher=watcher,
             )
         if spec.provider == "claude":
+            event_path = create_session_event_file(self.runtime_dir, token)
+            recorder = write_recorder_script(self.runtime_dir)
+            hooks = claude_hooks_config(
+                recorder, event_path, python_executable=sys.executable
+            )
             files = write_claude_session_files(
                 self.runtime_dir / "agents",
                 token,
                 python_executable=sys.executable,
+                extra_settings={"hooks": hooks},
             )
             command = (
                 f"{shlex.quote(spec.command)} --settings "
@@ -258,13 +282,24 @@ class AgentRuntime(GObject.GObject):
                 claude_cache_path=files.cache_path,
                 claude_settings_path=files.settings_path,
                 claude_script_path=files.script_path,
+                event_watcher=JsonlEventWatcher(event_path, "claude"),
+                event_path=event_path,
             )
         if spec.provider == "gemini":
             session_id = str(uuid.uuid4())
+            event_path = create_session_event_file(self.runtime_dir, token)
+            recorder = write_recorder_script(self.runtime_dir)
+            hooks = gemini_hooks_config(
+                recorder, event_path, python_executable=sys.executable
+            )
+            original_home = self._env.get("HOME") or self.home
+            gemini_home, _settings = prepare_gemini_private_home(
+                self.runtime_dir, token, original_home, hooks
+            )
             watcher = GeminiModelWatcher(
                 session_id,
                 since=now_wall,
-                tmp_dir=self._gemini_tmp_dir(),
+                tmp_dir=gemini_home / ".gemini" / "tmp",
             )
             command = (
                 f"{shlex.quote(spec.command)} --session-id "
@@ -276,6 +311,29 @@ class AgentRuntime(GObject.GObject):
                 command=command,
                 gemini_session_id=session_id,
                 model_watcher=watcher,
+                event_watcher=JsonlEventWatcher(event_path, "gemini"),
+                event_path=event_path,
+                env={"GEMINI_CLI_HOME": str(gemini_home)},
+            )
+        if spec.provider == "opencode":
+            event_path = create_session_event_file(self.runtime_dir, token)
+            plugin_dir = write_opencode_plugin(
+                self.runtime_dir, token, event_path
+            )
+            env = opencode_config_env(
+                plugin_dir,
+                existing_config_content=self._env.get("OPENCODE_CONFIG_CONTENT"),
+            )
+            # --standalone garante um servidor privado por sessão; sem isso o
+            # serviço em background pode compartilhar o plugin e suas options.
+            command = f"{shlex.quote(spec.command)} --standalone"
+            return PreparedAgent(
+                spec=spec,
+                provider=spec.provider,
+                command=command,
+                event_watcher=JsonlEventWatcher(event_path, "opencode"),
+                event_path=event_path,
+                env=env,
             )
         return PreparedAgent(spec=spec, provider=spec.provider, command=shlex.quote(spec.command))
 
@@ -283,7 +341,12 @@ class AgentRuntime(GObject.GObject):
     def attach_session(self, session: Any, prepared: PreparedAgent) -> None:
         if self._stopped:
             return
-        entry = _SessionEntry(session=session, spec=prepared.spec, prepared=prepared)
+        entry = _SessionEntry(
+            session=session,
+            spec=prepared.spec,
+            prepared=prepared,
+            event_watcher=prepared.event_watcher,
+        )
         self._sessions[session.token] = entry
 
         handler = session.connect("activity", self._on_session_activity)
@@ -347,7 +410,9 @@ class AgentRuntime(GObject.GObject):
             self._check_claude_entry(entry, now_mono, now_wall)
 
     def detach_session(self, session: Any) -> None:
-        entry = self._sessions.pop(getattr(session, "token", None), None)
+        token = getattr(session, "token", None)
+        self._event_deduplicator.remove_session(str(token or ""))
+        entry = self._sessions.pop(token, None)
         if entry is None:
             return
         if entry.activity_handler is not None:
@@ -380,6 +445,9 @@ class AgentRuntime(GObject.GObject):
         if entry.prepared.model_watcher is not None:
             if now_mono - entry.watcher_last_check >= 0.5:
                 self._poll_watcher(entry)
+        if entry.event_watcher is not None:
+            if now_mono - entry.event_last_check >= 0.25:
+                self._poll_event_watcher(entry)
 
         if entry.spec.provider == "codex":
             if (
@@ -412,6 +480,8 @@ class AgentRuntime(GObject.GObject):
                 self._check_claude_entry(entry, now_mono, now_wall)
             if entry.prepared.model_watcher is not None:
                 self._poll_watcher(entry)
+            if entry.event_watcher is not None:
+                self._poll_event_watcher(entry)
 
         # Janelas cujo reset já passou não devem continuar exibindo o valor antigo.
         for provider in ("codex", "claude"):
@@ -463,6 +533,7 @@ class AgentRuntime(GObject.GObject):
         except Exception:  # pragma: no cover - leitura defensiva de arquivos
             log.debug("Falha ao ler modelo de %s", entry.session.token, exc_info=True)
             return
+        self._drain_watcher_events(entry, watcher)
         if not model_id:
             return
         cleaned = sanitize_model_id(model_id)
@@ -475,6 +546,54 @@ class AgentRuntime(GObject.GObject):
         else:
             display = cleaned
         self._apply_model(entry, cleaned, display)
+
+    def _drain_watcher_events(self, entry: _SessionEntry, watcher: Any) -> None:
+        drain = getattr(watcher, "drain_events", None)
+        if drain is None:
+            return
+        try:
+            events = drain()
+        except Exception:  # pragma: no cover - parsing defensivo
+            log.debug("Falha ao ler eventos do watcher", exc_info=True)
+            return
+        for event in events or []:
+            self._receive_event(entry, event)
+
+    def _poll_event_watcher(self, entry: _SessionEntry) -> None:
+        entry.event_last_check = self._mono_clock()
+        watcher = entry.event_watcher or entry.prepared.event_watcher
+        if watcher is None:
+            return
+        try:
+            events = watcher.poll()
+        except Exception:  # pragma: no cover - leitura defensiva de arquivos
+            log.debug(
+                "Falha ao ler eventos de notificação de %s",
+                entry.session.token,
+                exc_info=True,
+            )
+            return
+        for event in events or []:
+            self._receive_event(entry, event)
+
+    def _receive_event(self, entry: _SessionEntry, event: AgentEvent) -> None:
+        if self._stopped:
+            return
+        token = str(getattr(entry.session, "token", "") or "")
+        provider = entry.spec.provider
+        # AgentEvent é frozen, mas o token da sessão TermSwarm só é conhecido
+        # no momento do recebimento (parsers são compartilhados por arquivo).
+        if not event.session_token:
+            object.__setattr__(event, "session_token", token)
+        if not event.provider or event.provider == "unknown":
+            object.__setattr__(event, "provider", provider)
+
+        if event.kind == AUTHORIZATION_RESOLVED:
+            self._event_deduplicator.clear_authorization(token)
+            return
+        if not self._event_deduplicator.accept(token, event):
+            return
+        self.emit("agent-event", event)
 
     def _apply_model(
         self, entry: _SessionEntry, model_id: str | None, display: str | None
@@ -684,3 +803,4 @@ class AgentRuntime(GObject.GObject):
                     pass
                 entry.activity_handler = None
         self._sessions.clear()
+        self._event_deduplicator.clear()

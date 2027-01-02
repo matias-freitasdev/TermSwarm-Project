@@ -49,6 +49,11 @@ class Tab:
     # Depois que o usuário renomeia, o título não deve mais ser substituído
     # automaticamente (ex.: pelo nome dinâmico de uma sessão de agente).
     custom_title: bool = False
+    # Estado visual de notificação do agente (None, completed, authorization,
+    # interaction ou error).  Vive no modelo para sobreviver à reconstrução dos
+    # chips pelo TabStrip.
+    notification_kind: str | None = None
+    notification_summary: str = ""
 
 
 class TabManager:
@@ -173,6 +178,48 @@ class TabManager:
 
     def tab_id_for_root(self, root_token: str) -> str | None:
         return self._root_index.get(root_token)
+
+    def anchor_tab(self, session_token: str) -> Tab | None:
+        """Retorna a aba âncora (terminal principal) de uma sessão."""
+        for tab in self._tabs.get(session_token, []):
+            if tab.is_anchor:
+                return tab
+        return None
+
+    # ------------------------------------------------------------- notificações
+    def set_notification(
+        self,
+        session_token: str,
+        kind: str,
+        summary: str = "",
+        tab_id: str | None = None,
+    ) -> Tab | None:
+        """Registra um destaque de notificação em uma aba."""
+        tab = self.get(tab_id) if tab_id else self.anchor_tab(session_token)
+        if tab is None or tab.session_token != session_token:
+            return None
+        tab.notification_kind = str(kind or "") or None
+        tab.notification_summary = str(summary or "")[:300]
+        return tab
+
+    def clear_notification(self, tab_id: str) -> Tab | None:
+        """Remove o destaque de uma aba específica."""
+        tab = self.get(tab_id)
+        if tab is None:
+            return None
+        tab.notification_kind = None
+        tab.notification_summary = ""
+        return tab
+
+    def clear_session_notifications(self, session_token: str) -> list[Tab]:
+        """Remove destaques de todas as abas de uma sessão."""
+        cleared: list[Tab] = []
+        for tab in self._tabs.get(session_token, []):
+            if tab.notification_kind is not None:
+                tab.notification_kind = None
+                tab.notification_summary = ""
+                cleared.append(tab)
+        return cleared
 
     # ----------------------------------------------------------------- seleção
     def set_active(self, tab_id: str) -> Tab:

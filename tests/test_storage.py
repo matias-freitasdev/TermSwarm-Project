@@ -68,6 +68,13 @@ def test_saved_file_is_plain_json_with_expected_keys_and_permissions(tmp_path):
         # Preferência booleana da restauração de workspace (Etapa 1); o
         # estado em si fica em workspace.json, nunca em settings.json.
         "restore_workspace": True,
+        # Preferências de notificações inteligentes (Etapa 3).
+        "notifications_enabled": True,
+        "notify_completed": True,
+        "notify_authorization": True,
+        "notify_interaction": True,
+        "notify_error": True,
+        "notification_sound_enabled": True,
     }
     # Nenhum vestígio de sessões/processos no arquivo.
     for forbidden in ("session", "pid", "command", "process", "token"):

@@ -23,6 +23,13 @@ ACTIVITY_HOLD_MS = 1100
 # Intervalo mínimo entre reinícios do temporizador (evita churn em saída intensa).
 ACTIVITY_RESTART_S = 0.5
 
+_NOTIFICATION_GLYPHS = {
+    "completed": "✓",
+    "authorization": "!",
+    "interaction": "?",
+    "error": "✕",
+}
+
 
 def _hex_rgb(color: str) -> tuple[float, float, float]:
     text = (color or "").lstrip("#")
@@ -225,6 +232,12 @@ class SessionItem(Gtk.ListBoxRow):
         texts.pack_start(self.cwd_label, False, False, 0)
         outer.pack_start(texts, True, True, 0)
 
+        self.notification_dot = Gtk.Label(label="●")
+        self.notification_dot.get_style_context().add_class("session-notify-dot")
+        self.notification_dot.set_no_show_all(True)
+        self.notification_dot.hide()
+        outer.pack_start(self.notification_dot, False, False, 0)
+
         self.activity = ActivityDot()
         outer.pack_start(self.activity, False, False, 0)
 
@@ -255,6 +268,32 @@ class SessionItem(Gtk.ListBoxRow):
                 )
             self._refresh_quota()
         self.connect("destroy", self._on_destroy)
+
+    # ------------------------------------------------------- notificações
+    def set_notification(self, kind: str | None, summary: str = "") -> None:
+        """Mostra/limpa o indicador estruturado de evento do agente."""
+        context = self.get_style_context()
+        dot_context = self.notification_dot.get_style_context()
+        for class_name in list(context.list_classes()):
+            if class_name.startswith("notify-") or class_name == "session-notify":
+                context.remove_class(class_name)
+        for class_name in list(dot_context.list_classes()):
+            if class_name.startswith("notify-"):
+                dot_context.remove_class(class_name)
+
+        if not kind:
+            self.notification_dot.set_text("●")
+            self.notification_dot.hide()
+            self.set_tooltip_text(None)
+            return
+
+        self.notification_dot.set_text(_NOTIFICATION_GLYPHS.get(kind, "●"))
+        context.add_class("session-notify")
+        context.add_class(f"notify-{kind}")
+        dot_context.add_class(f"notify-{kind}")
+        self.notification_dot.set_tooltip_text(summary or "Notificação do agente")
+        self.notification_dot.show()
+        self.set_tooltip_text(summary or "Notificação do agente")
 
     # -------------------------------------------------------------- ações
     def _on_delete_clicked(self, button) -> None:

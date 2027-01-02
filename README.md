@@ -23,15 +23,16 @@ PyGObject + VTE 2.91.
 9. [Uninstallation](#uninstallation)
 10. [Using sessions and switching between terminals](#using-sessions-and-switching-between-terminals)
 11. [Creating sessions of Codex, Claude Code, Gemini CLI and OpenCode](#creating-sessions-of-codex-claude-code-gemini-cli-and-opencode)
-12. [Quota bar and per-provider limitations](#quota-bar-and-per-provider-limitations)
-13. [Keyboard shortcuts](#keyboard-shortcuts)
-14. [Command Palette](#command-palette)
-15. [Available settings](#available-settings)
-16. [Project directory structure](#project-directory-structure)
-17. [Running the tests](#running-the-tests)
-18. [Known limitations](#known-limitations)
-19. [Roadmap](#roadmap)
-20. [Contributing and license](#contributing-and-license)
+12. [Agent notifications](#agent-notifications)
+13. [Quota bar and per-provider limitations](#quota-bar-and-per-provider-limitations)
+14. [Keyboard shortcuts](#keyboard-shortcuts)
+15. [Command Palette](#command-palette)
+16. [Available settings](#available-settings)
+17. [Project directory structure](#project-directory-structure)
+18. [Running the tests](#running-the-tests)
+19. [Known limitations](#known-limitations)
+20. [Roadmap](#roadmap)
+21. [Contributing and license](#contributing-and-license)
 
 ## Description
 
@@ -109,6 +110,16 @@ and visual preferences persisted in JSON.
   (official status line) and Gemini CLI (session JSONL), the session
   name becomes `Label — Model` once the model is detected. OpenCode
   has no model detection yet (its name stays `OpenCode`).
+- **Intelligent agent notifications:** structured, event-driven detection
+  of completed turns, permission/authorization prompts, questions/forms and
+  relevant errors. Events come from official Claude/Gemini hooks, Codex
+  rollout JSONL and an OpenCode server plugin — never from terminal silence
+  or common output words. TermSwarm sends native `Gio.Notification` messages,
+  shows color-coded dots/classes on the corresponding inner tab and sidebar
+  row, deduplicates repeated signals, suppresses duplicate authorization
+  alerts while a prompt is pending and clears highlights when the session/tab
+  is accessed. Preferences → **Notifications** controls the master switch,
+  each event type and the optional native bell.
 - **Quota bar:** agent session rows show a discrete quota bar below
   the name, with green/yellow/orange/red/unavailable states. See
   [Quota bar and per-provider limitations](#quota-bar-and-per-provider-limitations).
@@ -455,6 +466,73 @@ Model detection:
 - **Gemini CLI:** reads model metadata from the session JSONL file.
 - **OpenCode:** no model detection (the name stays "OpenCode").
 
+## Agent notifications
+
+TermSwarm 1.1 includes **Etapa 3 — Intelligent agent notifications**. The
+runtime emits normalized `AgentEvent` objects and the GTK layer decides how to
+present them. There is no timer watching for silence and no keyword matching
+over terminal output.
+
+### Supported signals by agent
+
+| Agent | Completion | Authorization | Interaction | Error | Source / limitation |
+| --- | --- | --- | --- | --- | --- |
+| **Claude Code** | `Stop` hook | `PermissionRequest` and `Notification(permission_prompt)` | `PreToolUse(AskUserQuestion)` and `Notification(elicitation_dialog)` | `StopFailure` hook | Official per-session `--settings` file with hooks; user/global settings are not modified. |
+| **Gemini CLI** | `AfterAgent` hook | `Notification(ToolPermission)` | `PreToolUse(ask_user)` | Not detected reliably | Per-session private `GEMINI_CLI_HOME`; TermSwarm symlinks the original `~/.gemini` credentials/extensions/trust files and writes a merged `settings.json` with hooks. The global user settings file is not edited. Gemini's documented hook surface has no stable agent-error event, so TermSwarm does not invent one from text. |
+| **Codex** | `event_msg/task_complete` in rollout JSONL | `exec_approval_request` and `apply_patch_approval_request` | `request_user_input` and `elicitation_request` | `stream_error` / `error` | Append-only transcript under `$CODEX_HOME/sessions` (normally `~/.codex/sessions`), correlated by cwd/session creation. User `config.toml` is not changed and Codex hook trust is not required. `turn_aborted` is treated as cancellation, not an error. |
+| **OpenCode** | `session.execution.succeeded` | `permission.asked` | `form.created` | `session.execution.failed` | A private local V2 server plugin is loaded with `OPENCODE_CONFIG_CONTENT`; TermSwarm launches `opencode --standalone` so each session gets a private server and plugin event file. Existing `OPENCODE_CONFIG_CONTENT` keys/plugins are preserved when it is a JSON object. |
+
+### Behavior
+
+- Each event carries the provider, TermSwarm session token, event type, stable
+  event identity and a short sanitized summary. Conversation contents, tool
+  inputs, prompts, API keys and transcripts are not copied into notifications.
+- Deduplication is session-scoped. Repeated hook/transcript signals with the
+  same identity are delivered once; the secondary Claude notification for the
+  same permission prompt does not repeat the alert while authorization is
+  pending. A later turn/completion clears that pending state, allowing a new
+  legitimate permission request.
+- Different event types in the same session and equal event IDs in different
+  sessions are handled independently. Closing a session removes its dedup
+  state and withdraws tracked native notification IDs.
+- Native notifications use `Gio.Notification` through the running
+  `Gtk.Application` (`send_notification` / `withdraw_notification`). TermSwarm
+  does not implement a second desktop notification center. Background delivery
+  and notification appearance depend on the desktop environment, notification
+  daemon and app permissions.
+- The corresponding inner tab receives a colored dot and CSS class:
+  `notify-completed` (success), `notify-interaction` (accent),
+  `notify-authorization` and `notify-error` (danger tones). The sidebar row
+  receives the same semantic class and dot. Accessing the session/tab or
+  focusing the window clears the relevant highlight. Colors use the active
+  theme's existing tokens, so all four themes remain consistent.
+- The optional sound uses only `Gdk.Display.beep()` (the native desktop/GTK
+  bell). There is no bundled audio file or sound-file picker because the
+  lightweight native path does not provide reliable sound selection.
+
+### Preferences
+
+Open **Settings/Preferences → Notifications de agentes**:
+
+- master switch for system notifications (`notifications_enabled`);
+- `notify_completed`;
+- `notify_authorization`;
+- `notify_interaction`;
+- `notify_error`;
+- `notification_sound_enabled`.
+
+Tab/sidebar highlights are part of the session UI and remain available while
+the application is open even if native desktop notifications are disabled.
+
+### Local files and privacy
+
+For each session, TermSwarm creates private files under its runtime directory
+(usually `/tmp/termswarm-*`): a hook recorder, Claude settings, a private
+Gemini home with merged settings and symlinked credentials, an OpenCode plugin
+and JSONL event files. Files containing event metadata are created with mode
+`0600`; directories are `0700`. The official global/user configuration files of
+all four agents are never edited.
+
 ## Quota bar and per-provider limitations
 
 Agent session rows show a discrete quota bar below the name, with a
@@ -558,7 +636,13 @@ Preferences are stored in `~/.config/termswarm/settings.json` (or
   "dont_show_close_confirmation": false,
   "confirm_terminal_deletion": true,
   "theme_name": "default",
-  "restore_workspace": true
+  "restore_workspace": true,
+  "notifications_enabled": true,
+  "notify_completed": true,
+  "notify_authorization": true,
+  "notify_interaction": true,
+  "notify_error": true,
+  "notification_sound_enabled": true
 }
 ```
 
@@ -585,6 +669,10 @@ src/
   config/
     settings.py             Settings, defaults, validation and limits
     storage.py             atomic JSON read/write of preferences
+  agents/
+    events.py               normalized agent events, parsers and deduplication
+    notification_hooks.py   private Claude/Gemini hooks and OpenCode plugin
+    runtime.py              session lifecycle, quota/model watchers and events
   terminal/
     shell_integration.py    environment, bash rcfile, zsh shim
     terminal_session.py     VTE widget, PTY, OSC 7, cwd fallback, fg check
@@ -596,8 +684,9 @@ src/
     command_palette.py      Command Palette overlay widget (search/navigation)
     shortcut_registry.py    central command/shortcut metadata and availability
     shortcuts_window.py     searchable Keyboard Shortcuts center
-    preferences.py          preferences dialog and theme picker
-    sidebar.py / session_item.py  session list, rows, activity indicator
+    preferences.py          preferences dialog, themes and notification options
+    notifications.py        Gio.Notification bridge and native bell control
+    sidebar.py / session_item.py  session list, rows, activity/notification dots
     terminal_view.py        terminal page with VTE, scrollbar and context menu
     pane_tree.py / split_view.py  split tree model and GTK renderer
     tab_strip.py            inner-tab bar with inline rename
@@ -620,7 +709,7 @@ python3 -m pytest
 Last run result:
 
 ```
-406 passed, 1 skipped in 102.58s
+432 passed, 1 skipped in 103.50s
 ```
 
 The skipped test is the zsh rcfile syntax test, which only runs if
@@ -649,6 +738,15 @@ bindings already needed to run TermSwarm.
   `/proc` on Linux.
 - Model detection for OpenCode is not implemented (see
   [Creating sessions](#creating-sessions-of-codex-claude-code-gemini-cli-and-opencode)).
+- Agent notifications depend on the signals officially exposed by each CLI.
+  Gemini does not provide a stable structured error hook in the installed
+  version, so error notifications are intentionally omitted for Gemini rather
+  than inferred from output text. Desktop notification delivery, action
+  buttons and persistence in the system notification center depend on the
+  host desktop environment and its notification daemon.
+- OpenCode notification events use a generated private plugin and
+  `opencode --standalone`; this isolates the event stream per TermSwarm session
+  but does not extend OpenCode's public plugin system to user plugins.
 
 ## Roadmap
 

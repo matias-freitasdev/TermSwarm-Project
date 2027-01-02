@@ -66,6 +66,12 @@ def test_to_dict_contains_only_visual_preferences():
         "confirm_terminal_deletion",
         "theme_name",
         "restore_workspace",
+        "notifications_enabled",
+        "notify_completed",
+        "notify_authorization",
+        "notify_interaction",
+        "notify_error",
+        "notification_sound_enabled",
     }
     # Nenhum conteúdo de sessão/processo é guardado em settings.json; a
     # restauração automática é apenas um booleano de preferência.

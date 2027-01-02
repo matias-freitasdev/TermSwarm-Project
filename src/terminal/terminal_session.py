@@ -97,6 +97,7 @@ class TerminalSession(GObject.GObject):
         agent_spec=None,
         initial_command: str | None = None,
         initial_cwd: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self.number = int(number)
@@ -121,6 +122,7 @@ class TerminalSession(GObject.GObject):
         self._spawn_pending = False
         self._spawn_done = False
         self._pending_initial_command = initial_command
+        self.extra_env = dict(extra_env or {})
         self._terminate_when_spawned = False
         self._terminator = None
         self._terminate_callbacks: list = []
@@ -207,7 +209,12 @@ class TerminalSession(GObject.GObject):
             return
         self._spawn_pending = True
         self.state = "spawning"
-        launch = self.integration.build_launch(self.shell_path, self.token, os.environ)
+        launch = self.integration.build_launch(
+            self.shell_path,
+            self.token,
+            os.environ,
+            extra_env=self.extra_env,
+        )
         envv = [f"{key}={value}" for key, value in launch.env.items()]
         self.terminal.spawn_async(
             Vte.PtyFlags.DEFAULT,

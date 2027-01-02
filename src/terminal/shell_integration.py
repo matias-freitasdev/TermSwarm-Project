@@ -163,9 +163,14 @@ class ShellIntegration:
         shell_path: str,
         session_token: str,
         base_env: Mapping[str, str] | None = None,
+        extra_env: Mapping[str, str] | None = None,
     ) -> ShellLaunch:
         """Monta ``argv`` e ``env`` para o shell, sem alterar o ambiente do app."""
         env = dict(os.environ if base_env is None else base_env)
+        if extra_env:
+            env.update({str(key): str(value) for key, value in extra_env.items()})
+        # Valores essenciais do TermSwarm não podem ser sobrescritos por env de
+        # integrações específicas de agente.
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
         env[SESSION_ENV_VAR] = session_token

@@ -1190,3 +1190,97 @@ entry.command-palette-search:focus {
   font-size: 11px;
   color: @text_muted;
 }
+
+/* ------------------------------------------- Notificações de agentes (Etapa 3) */
+.tab-notify-dot {
+  font-size: 12px;
+  font-weight: 800;
+  min-width: 14px;
+}
+
+.tab-notify-dot.notify-completed,
+.session-notify-dot.notify-completed {
+  color: @success;
+}
+
+.tab-notify-dot.notify-interaction,
+.session-notify-dot.notify-interaction {
+  color: @accent_soft;
+}
+
+.tab-notify-dot.notify-authorization,
+.session-notify-dot.notify-authorization {
+  color: @danger_soft;
+}
+
+.tab-notify-dot.notify-error,
+.session-notify-dot.notify-error {
+  color: @danger;
+}
+
+.session-tab.notify-completed {
+  border-color: alpha(@success, 0.62);
+  background-color: alpha(@success, 0.13);
+}
+
+.session-tab.notify-interaction {
+  border-color: alpha(@accent_soft, 0.70);
+  background-color: alpha(@accent, 0.15);
+}
+
+.session-tab.notify-authorization {
+  border-color: alpha(@danger_soft, 0.72);
+  background-color: alpha(@danger_soft, 0.16);
+}
+
+.session-tab.notify-error {
+  border-color: alpha(@danger, 0.82);
+  background-color: alpha(@danger, 0.18);
+}
+
+.session-tab.notify-completed .session-tab-label {
+  color: @success;
+}
+
+.session-tab.notify-interaction .session-tab-label {
+  color: @accent_soft;
+}
+
+.session-tab.notify-authorization .session-tab-label,
+.session-tab.notify-error .session-tab-label {
+  color: @danger_soft;
+}
+
+.session-row.session-notify {
+  border-left: 3px solid transparent;
+}
+
+.session-row.notify-completed {
+  background-color: alpha(@success, 0.10);
+  border-left-color: @success;
+}
+
+.session-row.notify-interaction {
+  background-color: alpha(@accent, 0.12);
+  border-left-color: @accent_soft;
+}
+
+.session-row.notify-authorization {
+  background-color: alpha(@danger_soft, 0.13);
+  border-left-color: @danger_soft;
+}
+
+.session-row.notify-error {
+  background-color: alpha(@danger, 0.15);
+  border-left-color: @danger;
+}
+
+.session-notify-dot {
+  font-size: 12px;
+  font-weight: 800;
+  min-width: 16px;
+}
+
+.notification-type-check {
+  padding: 1px 0;
+}

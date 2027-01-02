@@ -28,6 +28,13 @@ from ui.icons import icon_pixbuf  # noqa: E402
 
 log = logging.getLogger(__name__)
 
+_NOTIFICATION_GLYPHS = {
+    "completed": "✓",
+    "authorization": "!",
+    "interaction": "?",
+    "error": "✕",
+}
+
 
 class TabStrip(Gtk.Box):
     """Barra horizontal de abas com rolagem e botão de criação."""
@@ -111,6 +118,12 @@ class TabStrip(Gtk.Box):
         event_box.get_style_context().add_class("session-tab")
         if active:
             event_box.get_style_context().add_class("active")
+        notification_kind = getattr(tab, "notification_kind", None)
+        if notification_kind:
+            event_box.get_style_context().add_class("has-notification")
+            event_box.get_style_context().add_class(
+                f"notify-{notification_kind}"
+            )
         event_box.set_visible_window(True)
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -118,6 +131,23 @@ class TabStrip(Gtk.Box):
         box.set_margin_end(6)
         box.set_margin_top(3)
         box.set_margin_bottom(3)
+
+        notify_dot = Gtk.Label(
+            label=_NOTIFICATION_GLYPHS.get(notification_kind or "", "●")
+        )
+        notify_dot.get_style_context().add_class("tab-notify-dot")
+        if notification_kind:
+            notify_dot.get_style_context().add_class(
+                f"notify-{notification_kind}"
+            )
+            notify_dot.set_tooltip_text(
+                getattr(tab, "notification_summary", "")
+                or "Notificação do agente"
+            )
+        else:
+            notify_dot.set_no_show_all(True)
+            notify_dot.hide()
+        box.pack_start(notify_dot, False, False, 0)
 
         label = Gtk.Label(label=tab.title)
         label.set_xalign(0.0)
@@ -157,6 +187,7 @@ class TabStrip(Gtk.Box):
             "label": label,
             "entry": entry,
             "close": close_button,
+            "notify_dot": notify_dot,
         }
         return event_box
 

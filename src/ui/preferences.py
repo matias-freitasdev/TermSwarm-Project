@@ -204,6 +204,103 @@ def _build_workspace_restore_section(parent: Gtk.Window) -> tuple[Gtk.Widget, Gt
     return section, switch
 
 
+def _build_notifications_section(parent: Gtk.Window):
+    """Seção de notificações inteligentes e som nativo."""
+    section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+    title = Gtk.Label(label="Notificações de agentes", xalign=0.0)
+    title.get_style_context().add_class("dialog-title")
+    section.pack_start(title, False, False, 0)
+
+    desc = Gtk.Label(
+        label=(
+            "Avisos estruturados de conclusão, permissões, interações e erros "
+            "dos agentes. Os destaques das abas e da barra lateral permanecem "
+            "visuais; as notificações do sistema usam o Gio.Notification."
+        ),
+        xalign=0.0,
+    )
+    desc.get_style_context().add_class("dialog-body")
+    desc.set_line_wrap(True)
+    desc.set_max_width_chars(46)
+    section.pack_start(desc, False, False, 0)
+
+    settings_obj = getattr(parent, "settings", None)
+
+    def value(name: str, default: bool) -> bool:
+        if settings_obj is not None and hasattr(settings_obj, name):
+            return bool(getattr(settings_obj, name))
+        return bool(get_setting(name, default))
+
+    master = Gtk.Switch()
+    master.get_style_context().add_class("switch")
+    master.set_active(value("notifications_enabled", True))
+    master_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    master_label = Gtk.Label(
+        label="Ativar notificações do sistema", xalign=0.0
+    )
+    master_label.set_hexpand(True)
+    master_row.pack_start(master_label, True, True, 0)
+    master_row.pack_start(master, False, False, 0)
+    section.pack_start(master_row, False, False, 0)
+
+    type_specs = (
+        ("notify_completed", "Tarefas concluídas", True),
+        ("notify_authorization", "Autorizações e permissões", True),
+        ("notify_interaction", "Interações e perguntas", True),
+        ("notify_error", "Erros relevantes", True),
+    )
+    type_controls: dict[str, Gtk.CheckButton] = {}
+    type_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    for key, label, default in type_specs:
+        check = Gtk.CheckButton.new_with_label(label)
+        check.set_active(value(key, default))
+        check.get_style_context().add_class("notification-type-check")
+        type_box.pack_start(check, False, False, 0)
+        type_controls[key] = check
+    section.pack_start(type_box, False, False, 0)
+
+    sound = Gtk.Switch()
+    sound.get_style_context().add_class("switch")
+    sound.set_active(value("notification_sound_enabled", True))
+    sound_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    sound_label = Gtk.Label(
+        label="Som discreto (campainha nativa do sistema)", xalign=0.0
+    )
+    sound_label.set_hexpand(True)
+    sound_row.pack_start(sound_label, True, True, 0)
+    sound_row.pack_start(sound, False, False, 0)
+    section.pack_start(sound_row, False, False, 0)
+
+    sound_hint = Gtk.Label(
+        label=(
+            "O TermSwarm não inclui arquivos de áudio; quando ativado, usa a "
+            "campainha do GDK/desktop."
+        ),
+        xalign=0.0,
+    )
+    sound_hint.get_style_context().add_class("dialog-body")
+    sound_hint.set_line_wrap(True)
+    sound_hint.set_max_width_chars(46)
+    section.pack_start(sound_hint, False, False, 0)
+
+    def sync_sensitivity() -> None:
+        enabled = master.get_active()
+        for check in type_controls.values():
+            check.set_sensitive(enabled)
+        sound.set_sensitive(enabled)
+
+    master.connect("notify::active", lambda *_: sync_sensitivity())
+    sync_sensitivity()
+
+    controls = {
+        "master": master,
+        "types": type_controls,
+        "sound": sound,
+    }
+    return section, controls
+
+
 def show_preferences(parent: Gtk.Window) -> None:
     """Exibe a tela de preferências do TermSwarm."""
     dialog = Gtk.Dialog(
@@ -265,6 +362,13 @@ def show_preferences(parent: Gtk.Window) -> None:
 
     switch.connect("notify::active", on_switch_notify)
 
+    notifications_section, notification_controls = _build_notifications_section(parent)
+    box.pack_start(notifications_section, False, False, 0)
+
+    separator_notifications = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+    separator_notifications.get_style_context().add_class("preferences-separator")
+    box.pack_start(separator_notifications, False, False, 2)
+
     workspace_section, restore_workspace_switch = _build_workspace_restore_section(parent)
     box.pack_start(workspace_section, False, False, 0)
 
@@ -288,10 +392,22 @@ def show_preferences(parent: Gtk.Window) -> None:
         set_setting("confirm_terminal_deletion", switch.get_active())
         restore_value = restore_workspace_switch.get_active()
         set_setting("restore_workspace", restore_value)
+
+        notification_values = {
+            "notifications_enabled": notification_controls["master"].get_active(),
+            "notification_sound_enabled": notification_controls["sound"].get_active(),
+        }
+        for key, check in notification_controls["types"].items():
+            notification_values[key] = check.get_active()
+        for key, value in notification_values.items():
+            set_setting(key, value)
+
         settings_obj = getattr(parent, "settings", None)
         if settings_obj is not None:
             try:
                 settings_obj.restore_workspace = restore_value
+                for key, value in notification_values.items():
+                    setattr(settings_obj, key, value)
             except Exception:
                 pass
         dialog.response(Gtk.ResponseType.CLOSE)

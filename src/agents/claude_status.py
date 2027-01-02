@@ -124,6 +124,7 @@ def write_claude_session_files(
     token: str,
     *,
     python_executable: str | None = None,
+    extra_settings: dict | None = None,
 ) -> ClaudeSessionFiles:
     """Cria script, cache e ``--settings`` exclusivos de uma sessão Claude."""
     directory = Path(base_dir) / "claude"
@@ -145,7 +146,11 @@ def write_claude_session_files(
         shlex.quote(part)
         for part in (python, str(script_path), str(cache_path))
     )
-    settings = {"statusLine": {"type": "command", "command": command}}
+    settings: dict = {"statusLine": {"type": "command", "command": command}}
+    if extra_settings:
+        # Configurações adicionais da própria sessão (hooks oficiais).  O
+        # arquivo continua 0600 e não altera o settings global do usuário.
+        settings.update(extra_settings)
     _write_private(settings_path, json.dumps(settings, ensure_ascii=False))
     return ClaudeSessionFiles(
         script_path=script_path,

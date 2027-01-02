@@ -143,6 +143,7 @@ class SessionManager(GObject.GObject):
             agent_spec=agent,
             initial_command=initial_command,
             initial_cwd=working_cwd,
+            extra_env=getattr(prepared, "env", None) if agent is not None else None,
         )
         self._handlers[session] = [
             session.connect("exited", self._on_session_exited),

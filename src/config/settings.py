@@ -84,6 +84,12 @@ class Settings:
     confirm_terminal_deletion: bool = True
     theme_name: str = DEFAULT_THEME_NAME
     restore_workspace: bool = True
+    notifications_enabled: bool = True
+    notify_completed: bool = True
+    notify_authorization: bool = True
+    notify_interaction: bool = True
+    notify_error: bool = True
+    notification_sound_enabled: bool = True
 
     def normalized(self) -> "Settings":
         """Retorna uma cópia com todos os valores dentro das faixas válidas."""
@@ -106,6 +112,12 @@ class Settings:
             confirm_terminal_deletion=self.confirm_terminal_deletion,
             theme_name=theme_name,
             restore_workspace=bool(self.restore_workspace),
+            notifications_enabled=bool(self.notifications_enabled),
+            notify_completed=bool(self.notify_completed),
+            notify_authorization=bool(self.notify_authorization),
+            notify_interaction=bool(self.notify_interaction),
+            notify_error=bool(self.notify_error),
+            notification_sound_enabled=bool(self.notification_sound_enabled),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -158,6 +170,39 @@ class Settings:
             ),
             restore_workspace=_as_bool(
                 data.get("restore_workspace"), defaults.restore_workspace
+            ),
+            notifications_enabled=_as_bool(
+                data.get(
+                    "notifications_enabled",
+                    data.get("enable_notifications", data.get("notifications")),
+                ),
+                defaults.notifications_enabled,
+            ),
+            notify_completed=_as_bool(
+                data.get("notify_completed", data.get("notify_on_completed")),
+                defaults.notify_completed,
+            ),
+            notify_authorization=_as_bool(
+                data.get(
+                    "notify_authorization",
+                    data.get("notify_on_authorization", data.get("notify_permissions")),
+                ),
+                defaults.notify_authorization,
+            ),
+            notify_interaction=_as_bool(
+                data.get("notify_interaction", data.get("notify_on_interaction")),
+                defaults.notify_interaction,
+            ),
+            notify_error=_as_bool(
+                data.get("notify_error", data.get("notify_on_error")),
+                defaults.notify_error,
+            ),
+            notification_sound_enabled=_as_bool(
+                data.get(
+                    "notification_sound_enabled",
+                    data.get("notification_sound", data.get("sound_enabled")),
+                ),
+                defaults.notification_sound_enabled,
             ),
         )
 

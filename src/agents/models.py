@@ -22,6 +22,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from agents.events import AgentEvent, parse_codex_event_line
+
 log = logging.getLogger(__name__)
 
 _MAX_METADATA_LINE_BYTES = 2_000_000
@@ -192,7 +194,14 @@ class CodexModelWatcher:
         self.path: Path | None = None
         self.offset = 0
         self.model_id: str | None = None
+        self.pending_events: list[AgentEvent] = []
         self._last_scan = 0.0
+
+    def drain_events(self) -> list[AgentEvent]:
+        """Retorna e limpa eventos estruturados acumulados desde o último poll."""
+        events = self.pending_events
+        self.pending_events = []
+        return events
 
     def poll(self, now: float | None = None) -> str | None:
         current = time.monotonic() if now is None else now
@@ -211,6 +220,9 @@ class CodexModelWatcher:
             model = extract_codex_model_from_line(line)
             if model:
                 self.model_id = model
+            event = parse_codex_event_line(line)
+            if event is not None:
+                self.pending_events.append(event)
         if self.model_id and self.model_id != previous:
             return self.model_id
         return None

@@ -52,6 +52,7 @@ from terminal.shell_integration import (  # noqa: E402
 from ui.command_palette import CommandPalette  # noqa: E402
 from ui.dialogs import confirm_close_session, show_error  # noqa: E402
 from ui.icons import app_logo_pixbuf, icon_pixbuf  # noqa: E402
+from ui.notifications import NotificationController  # noqa: E402
 from ui.pane_tree import HORIZONTAL as PANE_HORIZONTAL  # noqa: E402
 from ui.pane_tree import VERTICAL as PANE_VERTICAL  # noqa: E402
 from ui.shortcut_registry import (  # noqa: E402
@@ -143,6 +144,12 @@ class MainWindow(Gtk.Window):
         self._palette_open = False
         self._palette_previous_focus = None
         self.agent_runtime = AgentRuntime(self.runtime_dir, home=self.home)
+        self.notification_controller = NotificationController(
+            self.app, self.settings
+        )
+        self._agent_event_handler_id = self.agent_runtime.connect(
+            "agent-event", self._on_agent_event
+        )
 
         self.set_wmclass("termswarm", "TermSwarm")
         self._load_window_icon()
@@ -161,6 +168,7 @@ class MainWindow(Gtk.Window):
 
         self.connect("key-press-event", self._on_key_press)
         self.connect("delete-event", self._on_delete_event)
+        self.connect("focus-in-event", self._on_window_focus_in)
         self.connect("window-state-event", self._on_window_state_event)
         self.connect("configure-event", self._on_configure_event)
 
@@ -860,6 +868,7 @@ class MainWindow(Gtk.Window):
         self._schedule_workspace_save()
 
     def _on_session_removed(self, manager, session) -> None:
+        self.notification_controller.clear_session(session.token)
         self.sidebar.remove_session(session)
 
         # Abas internas desta sessão (a âncora tem o mesmo token da sessão;
@@ -933,6 +942,7 @@ class MainWindow(Gtk.Window):
         self.sidebar.select(session)
         self.set_title(f"{session.name} — TermSwarm")
         self._present_session(session)
+        self._clear_accessed_notification(session)
         self._focus_active_terminal()
 
     def _present_session(self, session) -> None:
@@ -1044,6 +1054,7 @@ class MainWindow(Gtk.Window):
             self.manager.set_active(session)  # emite active-changed
         else:
             self.tab_manager.set_active(tab_id)
+            self.tab_manager.clear_notification(tab_id)
             self._present_tab(session, tab)
             self._refresh_tab_strip()
             self._focus_active_terminal()
@@ -1169,6 +1180,87 @@ class MainWindow(Gtk.Window):
         if session is self.manager.active:
             self.set_title(f"{session.name} — TermSwarm")
         self._schedule_workspace_save()
+
+    # ---------------------------------------------------- eventos de agentes
+    def _main_session_for_token(self, token: str):
+        return next(
+            (session for session in self.manager.sessions if session.token == token),
+            None,
+        )
+
+    def _on_agent_event(self, _runtime, event) -> None:
+        """Recebe evento estruturado do runtime e atualiza UI/notificação."""
+        if self._closing or event is None:
+            return
+        token = getattr(event, "session_token", "") or ""
+        session = self._main_session_for_token(token)
+        target_name = getattr(session, "name", None) or "Sessão do agente"
+        anchor = self.tab_manager.anchor_tab(token)
+        if anchor is not None and anchor.title and anchor.title != target_name:
+            target_name = f"{target_name} · {anchor.title}"
+        try:
+            self.notification_controller.dispatch(
+                event, session_name=target_name
+            )
+        except Exception:  # pragma: no cover - notificação nunca quebra a UI
+            log.debug("Falha ao processar notificação de agente", exc_info=True)
+        self._show_agent_notification(event, session)
+
+    def _show_agent_notification(self, event, session) -> None:
+        token = event.session_token
+        kind = event.kind
+        tab = self.tab_manager.anchor_tab(token)
+        if tab is not None:
+            self.tab_manager.set_notification(
+                token, kind, event.summary, tab.id
+            )
+
+        if session is not None and self.sidebar is not None:
+            row = self.sidebar.row_for(session)
+            if row is not None:
+                row.set_notification(kind, event.summary)
+
+        if self.manager.active is not None and self.manager.active.token == token:
+            self._refresh_tab_strip()
+
+        urgent = kind in ("authorization", "interaction", "error")
+        if urgent and not self.is_active():
+            try:
+                self.set_urgency_hint(True)
+            except Exception:  # pragma: no cover
+                pass
+
+    def _clear_tab_notification(self, tab_id: str) -> None:
+        tab = self.tab_manager.get(tab_id)
+        if tab is None or not tab.notification_kind:
+            return
+        self.tab_manager.clear_notification(tab_id)
+        if self.tab_strip is not None:
+            self._refresh_tab_strip()
+
+    def _clear_accessed_notification(self, session) -> None:
+        """Remove destaques da sessão acessada e da linha correspondente."""
+        if session is None:
+            return
+        # A troca de sessão é o gesto de acesso exigido; limpa o estado de
+        # todas as abas daquela sessão.  A seleção direta de uma aba interna
+        # limpa apenas aquela aba em _on_tab_selected().
+        self.tab_manager.clear_session_notifications(session.token)
+        if self.sidebar is not None:
+            row = self.sidebar.row_for(session)
+            if row is not None:
+                row.set_notification(None)
+        try:
+            self.set_urgency_hint(False)
+        except Exception:  # pragma: no cover
+            pass
+        self._refresh_tab_strip()
+
+    def _on_window_focus_in(self, _window, _event) -> bool:
+        session = getattr(self.manager, "active", None)
+        if session is not None:
+            self._clear_accessed_notification(session)
+        return False
 
     # ================================================================ ações
     def new_session(self) -> None:
@@ -2141,6 +2233,12 @@ class MainWindow(Gtk.Window):
             self._position_idle = 0
         self._save_window_state()
         self.storage.save(self.settings)
+        if self._agent_event_handler_id:
+            try:
+                self.agent_runtime.disconnect(self._agent_event_handler_id)
+            except (TypeError, ValueError):
+                pass
+            self._agent_event_handler_id = 0
         self.agent_runtime.shutdown()
         self.hide()
 

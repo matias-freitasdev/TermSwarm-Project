@@ -354,8 +354,10 @@ def test_gemini_quota_is_explicitly_unavailable_and_model_comes_from_session(tmp
     assert "não expõe quota" in snapshot.message
     assert not snapshot.is_ok
 
-    # Cria o JSONL real da sessão (formato observado do Gemini CLI).
-    chats = home / ".gemini" / "tmp" / "proj" / "chats"
+    # Cria o JSONL real da sessão (formato observado do Gemini CLI).  A
+    # integração de notificações usa um GEMINI_CLI_HOME privado por sessão; o
+    # watcher de modelo acompanha esse mesmo diretório temporário.
+    chats = prepared.model_watcher.tmp_dir / "proj" / "chats"
     chats.mkdir(parents=True)
     session_file = chats / "session-2026-12-30T12-00-00abcdef.jsonl"
     lines = [
