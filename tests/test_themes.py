@@ -1,4 +1,4 @@
-"""Testes do sistema de temas TermSwarm 1.0.0.
+"""Testes do sistema de temas TermSwarm 1.1.0.
 
 Cobre:
 

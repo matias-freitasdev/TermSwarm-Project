@@ -4,7 +4,7 @@
 
 # TermSwarm
 
-**TermSwarm 1.0.0** is a native Linux graphical terminal with independent
+**TermSwarm 1.1.0** is a native Linux graphical terminal with independent
 shell sessions, **Split Terminal**, **inner tabs with independent split
 trees**, **four live-switchable themes** and first-class support for Codex,
 Claude Code, Gemini CLI and OpenCode — built in Python 3 + GTK 3 +
@@ -289,7 +289,7 @@ Ubuntu and Debian is the generated `.deb` package. It adds the
 `/usr/lib/termswarm`, and registers an application-menu entry using the
 official logo (`assets/swarm_logo.jpeg`, rasterized to hicolor PNGs).
 
-> **Release 1.0.0 is validated on Linux Mint 22.x** (and targets
+> **Release 1.1.0 is validated on Linux Mint 22.x** (and targets
 > Ubuntu 24.04 / Debian-compatible releases with GTK 3.24+, VTE 2.91 and
 > Python 3.12). The package depends only on the system GTK/VTE/PyGObject
 > stack and preserves `~/.config/termswarm/` on upgrades.
@@ -300,7 +300,7 @@ From the project root:
 
 ```bash
 ./build-deb.sh
-# -> dist/termswarm_1.0.0_amd64.deb
+# -> dist/termswarm_1.1.0_amd64.deb
 ```
 
 Build requirements: `dpkg-deb` (already present on Debian/Ubuntu) and
@@ -318,10 +318,10 @@ python3 packaging/generate_icons.py   # rewrites packaging/hicolor/
 
 ```bash
 # Resolves all dependencies automatically (recommended):
-sudo apt install ./dist/termswarm_1.0.0_amd64.deb
+sudo apt install ./dist/termswarm_1.1.0_amd64.deb
 
 # Or with dpkg, then fix dependencies if apt reported missing ones:
-sudo dpkg -i dist/termswarm_1.0.0_amd64.deb
+sudo dpkg -i dist/termswarm_1.1.0_amd64.deb
 sudo apt -f install
 ```
 
@@ -347,7 +347,7 @@ for "TermSwarm") or from a terminal:
 
 ```bash
 termswarm
-termswarm --version     # TermSwarm 1.0.0
+termswarm --version     # TermSwarm 1.1.0
 ```
 
 The package maintainer scripts run `update-desktop-database` and
@@ -383,7 +383,7 @@ Options:
 
 ```bash
 ./app.py --help      # help
-./app.py --version   # TermSwarm 1.0.0
+./app.py --version   # TermSwarm 1.1.0
 ./app.py --debug     # detailed logs on stderr
 ```
 

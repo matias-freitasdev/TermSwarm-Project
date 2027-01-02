@@ -1,4 +1,4 @@
-"""Testes da Central de Ajuda / Atalhos de teclado (TermSwarm 1.0.0).
+"""Testes da Central de Ajuda / Atalhos de teclado (TermSwarm 1.1.0).
 
 Cobre os 12 pontos do SDD: botão, ícone, menu, abertura da janela,
 categorias, keycaps, buscas (descrição/combinação/sem resultado),
