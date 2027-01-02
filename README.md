@@ -753,7 +753,7 @@ python3 -m pytest
 Last run result:
 
 ```
-456 passed, 1 skipped in 138.39s
+456 passed, 1 skipped in 139.54s
 ```
 
 The skipped test is the zsh rcfile syntax test, which only runs if
