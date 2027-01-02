@@ -1406,6 +1406,90 @@ class MainWindow(Gtk.Window):
             if panel_session is not None:
                 self.request_close_session(panel_session)
 
+    # --------------------------------------------------------- zoom de painel
+    def zoom_active_pane(self) -> bool:
+        """Maximiza o painel ativo da aba atual (se houver divisão)."""
+        if self._closing:
+            return False
+        workspace = self._active_workspace()
+        if workspace is None or workspace.is_zoomed():
+            return False
+        token = workspace.active_token or self._active_panel_token
+        return bool(workspace.zoom_token(token))
+
+    def restore_pane_zoom(self) -> bool:
+        """Restaura a divisão original da aba ativa quando em zoom."""
+        if self._closing:
+            return False
+        workspace = self._active_workspace()
+        if workspace is None or not workspace.is_zoomed():
+            return False
+        return workspace.restore_zoom()
+
+    def toggle_pane_zoom(self) -> bool:
+        """Atalho único (Ctrl+Shift+M): maximiza ou restaura o painel ativo.
+
+        Retorna ``True`` quando o zoom fica ativo após o comando.  Em aba de
+        painel único o comando é propositalmente inerte.
+        """
+        if self._closing:
+            return False
+        workspace = self._active_workspace()
+        if workspace is None:
+            return False
+        token = workspace.active_token or self._active_panel_token
+        # O SplitView concentra as regras de alternância e preservação.
+        return bool(workspace.toggle_zoom(token))
+
+    def zoom_pane_for_session(self, session) -> bool:
+        """Zoom a partir do menu contextual de uma página específica."""
+        if self._closing or session is None:
+            return False
+        _main_session, tab = self._owner_tab_for_token(session.token)
+        if tab is None:
+            return False
+        workspace = self._workspaces.get(tab.root_token)
+        if workspace is None or not workspace.has_aux_panels():
+            return False
+        # Garante que a sessão/aba dona do painel está ativa e apresentada
+        # (no uso real o clique direito já acontece na aba visível).
+        main_session = next(
+            (s for s in self.manager.sessions if s.token == tab.session_token),
+            None,
+        )
+        if main_session is not None and (
+            self.manager.active is None
+            or self.manager.active.token != main_session.token
+        ):
+            self.tab_manager.set_active(tab.id)
+            self.manager.set_active(main_session)  # emite active-changed
+        else:
+            active_tab_id = self.tab_manager.active_tab_id(tab.session_token)
+            if active_tab_id != tab.id:
+                self.tab_manager.set_active(tab.id)
+            if self.manager.active is not None:
+                self._present_tab(self.manager.active, tab)
+        return bool(workspace.zoom_token(session.token))
+
+    def pane_zoom_state_for(self, session) -> str | None:
+        """Estado do zoom para o menu contextual: 'zoomed' | 'zoomable' | None."""
+        if self._closing or session is None:
+            return None
+        try:
+            _main_session, tab = self._owner_tab_for_token(session.token)
+            if tab is None:
+                return None
+            workspace = self._workspaces.get(tab.root_token)
+            if workspace is None or not workspace.has_aux_panels():
+                return None
+            if workspace.is_zoomed():
+                return "zoomed"
+            if workspace.tree.contains(session.token):
+                return "zoomable"
+            return None
+        except Exception:
+            return None
+
     def _owner_tab_for_token(self, token: str):
         """Retorna ``(main_session, Tab)`` donos de um terminal (raiz/painel)."""
         if self.panel_manager is None:
@@ -1497,6 +1581,10 @@ class MainWindow(Gtk.Window):
             )
             self._workspaces[root_key] = workspace
             self.split_stack.add_named(workspace, root_key)
+        elif workspace.is_zoomed():
+            # Regra do zoom: uma nova divisão sempre nasce na árvore original.
+            # Restauramos a apresentação antes de alterar o PaneTree.
+            workspace.restore_zoom()
 
         panel_session = self.panel_manager.create_panel(
             main_session, tab_id=owner_tab.id
@@ -1593,6 +1681,10 @@ class MainWindow(Gtk.Window):
         if workspace is None:
             return
 
+        # Fechar o painel que estava maximizado deve limpar o zoom junto com a
+        # folha (o close_leaf reconstrói e descarta o stage automaticamente).
+        was_zoomed = workspace.zoomed_token == token
+
         collapsed = workspace.close_leaf(token)
         if collapsed:
             # Único terminal restante é a raiz da aba: devolve sua página ao
@@ -1642,6 +1734,10 @@ class MainWindow(Gtk.Window):
                 and active_tab.root_token == root_key
             ):
                 self._present_workspace(root_key)
+                if was_zoomed:
+                    # O painel maximizado sumiu: o foco vai para o sobrevivente
+                    # e nenhuma referência ao widget destruído permanece.
+                    GLib.idle_add(self._focus_active_terminal)
 
     def request_close_active(self) -> None:
         self.request_close_session(self.manager.active)
@@ -1983,6 +2079,10 @@ class MainWindow(Gtk.Window):
             self.split_focused_horizontal()
         elif action == "pane.close":
             self.close_focused_panel()
+        elif action == "pane.maximize":
+            self.zoom_active_pane()
+        elif action == "pane.zoom_restore":
+            self.restore_pane_zoom()
         elif action == "nav.pane_next":
             self.focus_next_panel()
         elif action == "nav.pane_prev":
@@ -2128,6 +2228,10 @@ class MainWindow(Gtk.Window):
             return True
         if shift and keyval in (Gdk.KEY_X, Gdk.KEY_x):
             self.close_focused_panel()
+            return True
+        # Ctrl+Shift+M: zoom temporário do painel focado (toggle).
+        if shift and keyval in (Gdk.KEY_M, Gdk.KEY_m):
+            self.toggle_pane_zoom()
             return True
         if shift and keyval in (Gdk.KEY_J, Gdk.KEY_j):
             self.focus_next_panel()

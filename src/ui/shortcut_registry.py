@@ -274,6 +274,50 @@ def _has_focused_panel(context: object) -> bool:
         return False
 
 
+def _active_zoom_workspace(context: object):
+    """SplitView da aba ativa que possui múltiplos painéis (ou None)."""
+    if not _not_closing(context):
+        return None
+    getter = getattr(context, "_active_workspace", None)
+    if not callable(getter):
+        return None
+    try:
+        workspace = getter()
+    except Exception:
+        return None
+    if workspace is None:
+        return None
+    # O zoom só existe em abas com divisões reais.
+    has_panels = getattr(workspace, "has_aux_panels", None)
+    if callable(has_panels):
+        try:
+            if not has_panels():
+                return None
+        except Exception:
+            return None
+    return workspace
+
+
+def _can_maximize_pane(context: object) -> bool:
+    workspace = _active_zoom_workspace(context)
+    if workspace is None:
+        return False
+    try:
+        return not bool(workspace.is_zoomed())
+    except Exception:
+        return getattr(workspace, "zoomed_token", None) is None
+
+
+def _is_pane_zoomed(context: object) -> bool:
+    workspace = _active_zoom_workspace(context)
+    if workspace is None:
+        return False
+    try:
+        return bool(workspace.is_zoomed())
+    except Exception:
+        return getattr(workspace, "zoomed_token", None) is not None
+
+
 def _workspace_save_available(context: object) -> bool:
     return _has_active_session(context) and bool(
         getattr(context, "_workspace_save_enabled", True)
@@ -505,6 +549,26 @@ SHORTCUTS: tuple[ShortcutEntry, ...] = (
         combos=(_ks("X", Gdk.KEY_X, Gdk.KEY_x),),
         keywords=("painel", "fechar", "split", "x"),
     ),
+    ShortcutEntry(
+        id="pane.maximize",
+        category="panes",
+        palette_category="panes",
+        # Na palette este comando só aparece quando há divisão e nenhum zoom.
+        # O atalho em si é um toggle e também restaura quando já ampliado.
+        availability=_can_maximize_pane,
+        title="Maximizar painel",
+        description=(
+            "Amplia temporariamente o painel focado para ocupar toda a área de "
+            "terminais, ocultando os demais sem fechar nenhuma sessão. A "
+            "estrutura de divisões e as proporções são preservadas; pressione "
+            "Ctrl+Shift+M novamente ou use “Restaurar painéis” para voltar."
+        ),
+        combos=(_ks("M", Gdk.KEY_M, Gdk.KEY_m),),
+        keywords=(
+            "zoom", "maximizar", "maximizado", "maximizar painel", "expandir",
+            "ampliar", "tela cheia", "fullscreen", "painel", "restaurar", "m",
+        ),
+    ),
     # --------------------------------------------------------- Navegação
     ShortcutEntry(
         id="nav.pane_next",
@@ -718,6 +782,26 @@ EXTRA_COMMANDS: tuple[ShortcutEntry, ...] = (
         keywords=("painel", "painéis", "split", "dividir", "fechar", "todos"),
         availability=_has_split_workspace,
         action="pane.deactivate",
+    ),
+    ShortcutEntry(
+        id="pane.zoom_restore",
+        category="panes",
+        palette_category="panes",
+        title="Restaurar painéis",
+        description=(
+            "Desfaz o zoom do painel maximizado e restaura a divisão original "
+            "da aba, com os mesmos painéis, proporções, sessões, processos e "
+            "conteúdo."
+        ),
+        # Mesma tecla do toggle: o atalho restaura quando há zoom.  Na palette
+        # esta entrada só fica disponível durante o zoom.
+        combos=(_ks("M", Gdk.KEY_M, Gdk.KEY_m),),
+        keywords=(
+            "zoom", "restaurar", "restaura", "voltar", "desfazer zoom",
+            "maximizado", "painel", "painéis", "divisão", "m",
+        ),
+        availability=_is_pane_zoomed,
+        action="pane.zoom_restore",
     ),
     # ------------------------------------------------------- Configurações
     ShortcutEntry(

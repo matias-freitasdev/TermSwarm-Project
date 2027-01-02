@@ -52,6 +52,12 @@ and visual preferences persisted in JSON.
   resizable panes rendered as recursive GTK `Paned` widgets. Each pane is a
   real terminal with its own PTY, shell, process and PID, and closing a pane
   collapses the split automatically.
+- **Temporary pane zoom (`Ctrl+Shift+M`):** maximize any pane to fill the
+  whole terminal content area while the other panes are only hidden — the
+  split tree, divider proportions, terminals, PTYs, processes and scrollback
+  are never destroyed or recreated. Zoom is per inner tab, is not persisted,
+  and can be restored with the same shortcut, the floating
+  **Restaurar painéis** button, the Command Palette or the pane context menu.
 - **Inner tabs per session:** every sidebar session contains a protected
   anchor tab plus optional extra tabs, each one an independent terminal
   root. **Every tab owns its split tree**, so panes in one tab never mix with
@@ -196,7 +202,8 @@ src/
     sidebar.py / session_item.py  session list, rows, activity indicator
     terminal_view.py       terminal page with VTE, scrollbar and context menu
     pane_tree.py           pure binary split tree (recursive panes)
-    split_view.py          GTK renderer for the split tree (reparents pages)
+    split_view.py          GTK renderer for the split tree (reparents pages;
+                           owns the temporary pane-zoom stage/indicator)
     tab_strip.py           inner-tab bar with inline rename
     preferences.py         preferences dialog and theme picker with previews
     dialogs.py             confirm/close dialogs and errors
@@ -575,6 +582,7 @@ explicitly `unavailable`.
 | `Ctrl+Shift+E` | Split the focused terminal vertically (side by side) |
 | `Ctrl+Shift+O` | Split the focused terminal horizontally (stacked) |
 | `Ctrl+Shift+X` | Close the focused split pane |
+| `Ctrl+Shift+M` | Maximize (zoom) the focused pane; press again to restore the original split |
 | `Ctrl+Shift+J` / `Ctrl+Shift+K` | Move focus to the next / previous split pane |
 | `Ctrl+Shift+N` | New inner tab in the active session |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next inner tab (cyclic) |
@@ -585,6 +593,38 @@ explicitly `unavailable`.
 Split panes and inner tabs are independent: each tab keeps its own split
 tree, processes and layout. All shortcuts require the `Ctrl` modifier;
 `Alt` disables the window shortcut handler so combinations can reach TUIs.
+
+### Pane zoom (maximize a panel temporarily)
+
+When a tab contains split panes, the focused pane can be temporarily
+maximized to occupy the entire terminal content area with
+`Ctrl+Shift+M`. The other panes are hidden, not closed:
+
+- no terminal, PTY, shell or process is destroyed or recreated;
+- the original binary split tree and every divider ratio stay untouched;
+- terminal content, scrollback and running processes continue normally;
+- the zoom belongs to that inner tab — switching tabs shows each tab's own
+  presentation, and returning restores the zoomed view;
+- the zoom state is transient and is never written to `workspace.json`.
+
+While zoomed, a discreet floating pill appears at the top of the terminal
+area with the current state and a **Restaurar painéis** button. The original
+division can be restored in any of these ways:
+
+1. press `Ctrl+Shift+M` again;
+2. click **Restaurar painéis** in the floating pill;
+3. open the Command Palette (`Ctrl+Shift+P`) and run **Restaurar painéis**;
+4. right-click the pane and choose **Restaurar painéis**.
+
+The Command Palette exposes two contextual commands: **Maximizar painel**
+(only when the active tab has multiple panes and no zoom is active) and
+**Restaurar painéis** (only while a pane is zoomed). The same actions are
+available in the terminal context menu. Splitting a pane while zoomed first
+restores the original division and only then creates the new split, so the
+normal `PaneTree` logic and ratios are preserved. Closing the zoomed pane
+clears the temporary zoom state automatically; if it was the only auxiliary
+pane, the workspace collapses back to the single terminal. With a single
+pane the zoom command is a no-op.
 
 ## Command Palette
 
@@ -611,11 +651,15 @@ Commands are grouped into the required categories: **Terminal**, **Abas**,
 the palette and the Keyboard Shortcuts center share the same metadata and
 shortcut definitions; changing an existing shortcut there updates both
 places. Only actions that already exist in TermSwarm are exposed, and
-context-dependent commands (session/tab focus, close tab, split panes,
-copy/clear/focus terminal, installed agents, save workspace, themes,
+context-dependent commands (session/tab focus, close tab, split and zoom
+panes, copy/clear/focus terminal, installed agents, save workspace, themes,
 preferences and shortcuts) are hidden when unavailable in the current
-context. Executing a command dispatches to the existing callback, runs once
-and handles errors without duplicating actions.
+context. In particular, **Maximizar painel** appears only for a tab with
+multiple panes and no active zoom, while **Restaurar painéis** appears only
+while a pane is zoomed; both reuse the same zoom state and `Ctrl+Shift+M`
+toggle described in [Pane zoom](#pane-zoom-maximize-a-panel-temporarily).
+Executing a command dispatches to the existing callback, runs once and
+handles errors without duplicating actions.
 
 ## Available settings
 
@@ -709,7 +753,7 @@ python3 -m pytest
 Last run result:
 
 ```
-432 passed, 1 skipped in 103.50s
+456 passed, 1 skipped in 138.39s
 ```
 
 The skipped test is the zsh rcfile syntax test, which only runs if
@@ -729,8 +773,11 @@ bindings already needed to run TermSwarm.
   terminals.
 - The Command Palette only exposes actions that already exist in the
   application. There is no manual workspace restore action (restoration is
-  automatic on startup and workspace saving is available from the palette)
-  and no panel-maximize action; the palette does not add those features.
+  automatic on startup and workspace saving is available from the palette);
+  the palette does not add features beyond the callbacks wired in
+  `MainWindow`. Pane zoom is a temporary, per-tab presentation state: it is
+  not persisted in `workspace.json` and reopening TermSwarm always starts
+  from the normal restored layout.
 - The number shortcuts select the 1st, 2nd or 3rd session in the
   sidebar list; later sessions are reachable via the sidebar,
   `Ctrl+Tab` and `Ctrl+Shift+Tab`.

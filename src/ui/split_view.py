@@ -58,7 +58,26 @@ class SplitView(Gtk.Box):
         self._ratio_idle_source = 0
         self.connect("size-allocate", self._on_split_size_allocate)
 
+        # ------------------------------------------------- zoom de painel
+        # O zoom é apenas apresentação: ``zoomed_token`` indica qual folha está
+        # temporariamente maximizada; a PaneTree e suas proporções permanecem
+        # intactas.  O stage é um contêiner temporário que hospeda a *mesma*
+        # TerminalPage (apenas reparentada), sem recriar terminais/PTYs.
+        self.zoomed_token: Optional[str] = None
+        self._zoom_stage: Optional[Gtk.Widget] = None
+        self._zoom_host: Optional[Gtk.Box] = None
+        self._zoom_return_parent: Optional[Gtk.Widget] = None
+        self._zoom_focus_source = 0
+        self._normal_root: Optional[Gtk.Widget] = None
+        self.connect("destroy", self._on_split_view_destroy)
+
         self.rebuild()
+
+    def _on_split_view_destroy(self, _widget) -> None:
+        # Cancela qualquer foco adiado para não tocar em widgets destruídos.
+        if self._zoom_focus_source:
+            GLib.source_remove(self._zoom_focus_source)
+            self._zoom_focus_source = 0
 
     # ------------------------------------------------------------- construção
     def rebuild(self) -> None:
@@ -69,6 +88,12 @@ class SplitView(Gtk.Box):
         """
         self._build_generation += 1
         generation = self._build_generation
+
+        # Um rebuild pode ocorrer com zoom ativo (ex.: o shell de outro painel
+        # encerra em segundo plano).  Lembramos o token para reapresentar o
+        # zoom depois de reconstruir os frames; se o painel zoomado foi
+        # removido, o zoom é simplesmente descartado.
+        rezoom_token = self.zoomed_token
 
         # 1) Solta as páginas que continuam na árvore dos pais antigos
         #    (incluindo o Gtk.Stack na primeira divisão).
@@ -84,15 +109,23 @@ class SplitView(Gtk.Box):
                     log.debug("Falha ao desanexar página %s", token, exc_info=True)
 
         # 2) Destrói a árvore de widgets anterior (sem páginas sobreviventes).
+        #    O stage de zoom é um filho temporário e é destruído junto; apenas
+        #    os refs precisam ser anulados para não apontar para widgets mortos.
+        self._zoom_stage = None
+        self._zoom_host = None
+        self._zoom_return_parent = None
+        self._normal_root = None
         for child in self.get_children():
             child.destroy()
         self._frames.clear()
         self._paned_nodes.clear()
 
         # 3) Constrói a árvore nova.
+        root_widget = None
         if self.tree.root is not None:
             root_widget = self._build_node(self.tree.root)
             self.pack_start(root_widget, True, True, 0)
+        self._normal_root = root_widget
 
         self.show_all()
         active = self.tree.active_token or self.primary_token
@@ -102,6 +135,13 @@ class SplitView(Gtk.Box):
         #    (inclusive ao mapear uma aba que estava oculta na restauração).
         self._ratios_pending = True
         self._schedule_ratio_apply()
+
+        # 5) Reaplica o zoom se o painel ampliado sobreviveu ao rebuild.
+        if rezoom_token is not None and self.tree.contains(rezoom_token):
+            self.zoomed_token = rezoom_token
+            self._enter_zoom(rezoom_token)
+        else:
+            self.zoomed_token = None
 
     def _build_node(self, node: PaneNode) -> Gtk.Widget:
         if node.kind == "leaf":
@@ -240,6 +280,178 @@ class SplitView(Gtk.Box):
 
     def has_aux_panels(self) -> bool:
         return any(token != self.primary_token for token in self.tree.tokens())
+
+    # -------------------------------------------------------- zoom de painel
+    def is_zoomed(self) -> bool:
+        """``True`` quando um painel desta aba está temporariamente maximizado."""
+        return self.zoomed_token is not None and self._zoom_stage is not None
+
+    def zoom_token(self, token: str) -> bool:
+        """Maximiza ``token`` temporariamente.
+
+        A árvore PaneTree, os Paned e suas proporções não são alterados: a
+        própria TerminalPage é apenas reparentada para uma camada temporária
+        que ocupa toda a área do SplitView.
+        """
+        if self.zoomed_token is not None:
+            return False
+        if not token or not self.tree.contains(token):
+            return False
+        if self.tree.leaf_count() <= 1:
+            # Painel único: nenhuma mudança visual/estrutural necessária.
+            return False
+        self.zoomed_token = token
+        self._enter_zoom(token)
+        return True
+
+    def restore_zoom(self) -> bool:
+        """Restaura a apresentação original (mesma árvore/proporções)."""
+        token = self.zoomed_token
+        if token is None:
+            return False
+        self._leave_zoom(token)
+        self.zoomed_token = None
+        # Devolve o foco ao painel restaurado (a página/terminal é a mesma).
+        if self.tree.contains(token):
+            if self._zoom_focus_source:
+                GLib.source_remove(self._zoom_focus_source)
+            self._zoom_focus_source = GLib.idle_add(self._focus_zoom_target, token)
+        return True
+
+    def toggle_zoom(self, token: Optional[str] = None) -> bool:
+        """Alterna zoom no painel ativo ou em ``token``.
+
+        Retorna o novo estado (``True`` = zoom ativo).
+        """
+        if self.zoomed_token is not None:
+            self.restore_zoom()
+            return False
+        target = token or self.tree.active_token or self.primary_token
+        return self.zoom_token(target)
+
+    def _enter_zoom(self, token: str) -> None:
+        page = self._page_provider(token)
+        if page is None:
+            # Sem página não há como ampliar; não deixa estado preso.
+            self.zoomed_token = None
+            return
+
+        # Guarda o contêiner original (frame ou overlay do painel auxiliar)
+        # para devolver a página exatamente ao seu lugar na restauração.
+        self._zoom_return_parent = page.get_parent()
+
+        stage = Gtk.Overlay()
+        stage.get_style_context().add_class("pane-zoom-stage")
+        stage.set_hexpand(True)
+        stage.set_vexpand(True)
+
+        host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        host.get_style_context().add_class("pane-zoom-host")
+        host.set_hexpand(True)
+        host.set_vexpand(True)
+        stage.add(host)
+
+        # Reparenta a MESMA página (o VTE/PTY/processo não é recriado).
+        parent = page.get_parent()
+        if parent is not None and parent is not host:
+            try:
+                parent.remove(page)
+            except Exception:  # pragma: no cover
+                log.debug("Falha ao desanexar página no zoom", exc_info=True)
+        host.pack_start(page, True, True, 0)
+
+        chip = self._build_zoom_chip()
+        chip.set_halign(Gtk.Align.END)
+        chip.set_valign(Gtk.Align.START)
+        chip.set_margin_top(8)
+        # Afasta da scrollbar vertical interna da TerminalPage.
+        chip.set_margin_end(14)
+        stage.add_overlay(chip)
+
+        self._zoom_stage = stage
+        self._zoom_host = host
+        self.pack_start(stage, True, True, 0)
+
+        if self._normal_root is not None:
+            self._normal_root.hide()
+        stage.show_all()
+        page.show_all()
+
+        self.get_style_context().add_class("pane-zoomed")
+        self._set_active(token)
+        if self._zoom_focus_source:
+            GLib.source_remove(self._zoom_focus_source)
+        self._zoom_focus_source = GLib.idle_add(self._focus_zoom_target, token)
+
+    def _leave_zoom(self, token: str) -> None:
+        page = self._page_provider(token)
+        host = self._zoom_host
+        return_parent = self._zoom_return_parent
+
+        if page is not None:
+            current_parent = page.get_parent()
+            if current_parent is not None:
+                try:
+                    current_parent.remove(page)
+                except Exception:  # pragma: no cover
+                    log.debug("Falha ao soltar página do stage no restauro", exc_info=True)
+            if return_parent is not None:
+                # O pai original permanece vivo no caminho sem rebuild.
+                try:
+                    if isinstance(return_parent, Gtk.Overlay):
+                        return_parent.add(page)
+                    else:
+                        return_parent.pack_start(page, True, True, 0)
+                except Exception:  # pragma: no cover - pai destruído: o rebuild
+                    # posterior recoloca a página no frame correto.
+                    log.debug("Pai original indisponível no restauro do zoom", exc_info=True)
+
+        if self._zoom_stage is not None:
+            try:
+                self._zoom_stage.destroy()
+            except Exception:  # pragma: no cover
+                log.debug("Falha ao destruir stage de zoom", exc_info=True)
+        self._zoom_stage = None
+        self._zoom_host = None
+        self._zoom_return_parent = None
+
+        if self._normal_root is not None:
+            self._normal_root.show_all()
+        self.get_style_context().remove_class("pane-zoomed")
+
+    def _focus_zoom_target(self, token: str) -> bool:
+        self._zoom_focus_source = 0
+        if self.zoomed_token != token:
+            return False
+        if self.tree.contains(token):
+            self.focus_token(token)
+        return False
+
+    def _build_zoom_chip(self) -> Gtk.Widget:
+        """Indicador flutuante discreto com ação visual de restaurar."""
+        chip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        chip.get_style_context().add_class("pane-zoom-chip")
+
+        dot = Gtk.Label(label="●")
+        dot.get_style_context().add_class("pane-zoom-dot")
+        chip.pack_start(dot, False, False, 0)
+
+        label = Gtk.Label(label="Painel maximizado")
+        label.get_style_context().add_class("pane-zoom-label")
+        chip.pack_start(label, False, False, 0)
+
+        restore_button = Gtk.Button(label="Restaurar painéis")
+        restore_button.set_can_focus(False)
+        restore_button.set_relief(Gtk.ReliefStyle.NONE)
+        restore_button.get_style_context().add_class("pane-zoom-restore")
+        restore_button.set_tooltip_text(
+            "Restaurar a divisão original (Ctrl+Shift+M)"
+        )
+        restore_button.connect("clicked", lambda _btn: self.restore_zoom())
+        chip.pack_start(restore_button, False, False, 0)
+
+        chip.show_all()
+        return chip
 
     # ----------------------------------------------------------- proporções
     def apply_ratios(self) -> None:

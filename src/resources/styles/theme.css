@@ -740,6 +740,63 @@ button.pane-close:hover {
   color: @text_primary;
 }
 
+/* --------------------------------------------- Zoom de painéis (Etapa 4A) */
+/* A árvore original permanece montada e apenas oculta; o stage temporário
+   ocupa a mesma área do SplitView.  Nenhum token de tema é alterado aqui. */
+.pane-zoom-stage {
+  background-color: @bg_app;
+}
+
+.pane-zoom-host {
+  background-color: @bg_app;
+}
+
+.pane-zoom-chip {
+  background-color: alpha(@surface, 0.94);
+  border: 1px solid alpha(@accent_soft, 0.45);
+  border-radius: 999px;
+  padding: 3px 6px 3px 12px;
+  margin: 0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.pane-zoom-chip .pane-zoom-dot {
+  color: @accent_soft;
+  font-size: 9px;
+  margin: 0;
+}
+
+.pane-zoom-chip .pane-zoom-label {
+  color: @text_secondary;
+  font-size: 11px;
+  font-weight: 600;
+  margin: 0;
+}
+
+button.pane-zoom-restore {
+  min-height: 22px;
+  padding: 2px 12px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid alpha(@accent_soft, 0.55);
+  background-image: none;
+  background-color: alpha(@accent, 0.22);
+  color: @text_primary;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+button.pane-zoom-restore:hover {
+  background-color: alpha(@accent, 0.42);
+  border-color: @accent_soft;
+  color: @text_primary;
+}
+
+button.pane-zoom-restore:active {
+  background-color: alpha(@accent, 0.55);
+}
+
 /* ------------------------------------------------------ Internal tabs (Etapa 2) */
 .session-tab-bar {
   background-color: @surface;

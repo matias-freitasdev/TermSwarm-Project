@@ -222,6 +222,7 @@ def _install_spies(win):
         "pane.split_vertical": MagicMock(),
         "pane.split_horizontal": MagicMock(),
         "pane.close": MagicMock(),
+        "pane.maximize": MagicMock(),
         "nav.pane_next": MagicMock(),
         "nav.pane_prev": MagicMock(),
         "nav.session_next": MagicMock(),
@@ -246,6 +247,7 @@ def _install_spies(win):
     win.split_focused_vertical = spies["pane.split_vertical"]
     win.split_focused_horizontal = spies["pane.split_horizontal"]
     win.close_focused_panel = spies["pane.close"]
+    win.toggle_pane_zoom = spies["pane.maximize"]
     win.focus_next_panel = spies["nav.pane_next"]
     win.focus_previous_panel = spies["nav.pane_prev"]
     win.copy_active = spies["terminal.copy"]
@@ -298,6 +300,7 @@ def test_atalhos_existentes_estao_todos_no_registro():
         "session.new", "session.close_shift", "session.close_context",
         "tab.new", "tab.prev", "tab.next", "tab.close", "tab.rename",
         "pane.split_vertical", "pane.split_horizontal", "pane.close",
+        "pane.maximize",
         "nav.pane_next", "nav.pane_prev", "nav.session_next",
         "nav.session_prev", "nav.session_index",
         "terminal.copy", "terminal.paste",

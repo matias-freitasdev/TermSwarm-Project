@@ -71,6 +71,22 @@ class TerminalPage(Gtk.Overlay):
             "Dividir horizontal (em cima/embaixo)",
             lambda: self.actions.split_session_horizontal(self.session),
         )
+        # Zoom temporário de painel (Etapa 4A).  Os dois itens são mutuamente
+        # exclusivos e aparecem apenas no estado aplicável (controlados no
+        # popup em _on_button_press).  no_show_all impede o show_all() do menu
+        # de exibi-los antes da avaliação contextual.
+        self._zoom_item = self._add_menu_item(
+            "Maximizar painel",
+            lambda: self.actions.zoom_pane_for_session(self.session),
+        )
+        self._zoom_item.set_no_show_all(True)
+        self._zoom_item.hide()
+        self._zoom_restore_item = self._add_menu_item(
+            "Restaurar painéis",
+            self.actions.restore_pane_zoom,
+        )
+        self._zoom_restore_item.set_no_show_all(True)
+        self._zoom_restore_item.hide()
         self._deactivate_item = self._add_menu_item(
             "Fechar todos os painéis divididos",
             self.actions.deactivate_split,
@@ -93,12 +109,21 @@ class TerminalPage(Gtk.Overlay):
             self.terminal.grab_focus()
             self._copy_item.set_sensitive(self.terminal.get_has_selection())
             has_split = False
+            zoom_state = None
             try:
                 has_split = bool(self.actions.session_has_split(self.session))
             except Exception:
                 has_split = False
+            try:
+                zoom_state = self.actions.pane_zoom_state_for(self.session)
+            except Exception:
+                zoom_state = None
             self._deactivate_item.set_sensitive(has_split)
             self._menu.show_all()
+            # O show_all recursivo não reexibe itens com no_show_all; ainda
+            # assim definimos a visibilidade depois, para robustez entre GTKs.
+            self._zoom_item.set_visible(zoom_state == "zoomable")
+            self._zoom_restore_item.set_visible(zoom_state == "zoomed")
             self._menu.popup_at_pointer(event)
             return True
         return False
